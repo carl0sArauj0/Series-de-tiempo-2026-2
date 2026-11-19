@@ -1,0 +1,5 @@
+M/M/c/K: lambda=3 veh/min, mu=1 veh/min
+Base c=4, K=14: P(lleno)=0.7330%  L=4.2321  Lq=1.2541  W=1.4211 min  Wq=0.4211 min
+c) c=5, K=15: P(lleno)=0.0572%  L=3.3421  Lq=0.3438  W=1.1147 min  Wq=0.1147 min
+d) K=6: P(lleno)=9.1250%  L=3.0304  Lq=0.3042  W=1.1116 min  Wq=0.1116 min
+d) K=20: P(lleno)=0.1281%  L=4.4535  Lq=1.4573  W=1.4864 min  Wq=0.4864 min

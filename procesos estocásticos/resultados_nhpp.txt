@@ -1,0 +1,4 @@
+Eventos simulados: 2495862
+Eventos esperados: 2500005.0
+Error relativo: -0.1657 %
+Primeros 5 tiempos: [0.2293 0.508  3.0026 3.2667 3.3417]
