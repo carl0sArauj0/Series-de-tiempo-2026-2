@@ -1,0 +1,13 @@
+"Metodo","Familia","Distancia","Enlace","ARI","NMI","Pureza","Silhouette"
+"Jerárquico SBD (ward.D2)","Jerárquico","SBD","ward.D2",1,1,1,0.500956444091823
+"k-Shape (SBD)","Particional","SBD",NA,1,1,1,0.500956444091823
+"Jerárquico COR (ward.D2)","Jerárquico","COR","ward.D2",1,1,1,0.307115034010003
+"PAM + Mantegna","Particional","COR",NA,1,1,1,0.307115034010003
+"Jerárquico DTW (average)","Jerárquico","DTW","average",1,1,1,0.129631328930676
+"Jerárquico DTW (complete)","Jerárquico","DTW","complete",1,1,1,0.129631328930676
+"Jerárquico DTW (ward.D2)","Jerárquico","DTW","ward.D2",1,1,1,0.129631328930676
+"PAM + DTW","Particional","DTW",NA,1,1,1,0.129631328930676
+"Jerárquico SBD (average)","Jerárquico","SBD","average",0.588744588744589,0.810193414718435,0.75,0.38200246989961
+"Jerárquico SBD (complete)","Jerárquico","SBD","complete",0.588744588744589,0.810193414718435,0.75,0.38200246989961
+"Jerárquico COR (average)","Jerárquico","COR","average",0.588744588744589,0.810193414718435,0.75,0.237487364865403
+"Jerárquico COR (complete)","Jerárquico","COR","complete",0.588744588744589,0.810193414718435,0.75,0.237487364865403

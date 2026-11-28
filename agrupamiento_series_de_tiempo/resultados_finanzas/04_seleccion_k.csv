@@ -1,0 +1,41 @@
+"k","metodo","indicador","valor"
+2,"HC Mantegna (Ward)","Silhouette",0.206565660761166
+2,"HC Mantegna (Ward)","Pseudo-CH",4.63676850618229
+2,"HC Mantegna (Ward)","Estabilidad (ARI)",0.556846311731575
+2,"PAM Mantegna","Silhouette",0.206565660761166
+2,"PAM Mantegna","Pseudo-CH",4.63676850618229
+2,"PAM Mantegna","Estabilidad (ARI)",0.704482556542965
+2,"k-Shape (SBD)","Silhouette",0.320876354275544
+2,"k-Shape (SBD)","Pseudo-CH",6.84138052614525
+3,"HC Mantegna (Ward)","Silhouette",0.249990115000595
+3,"HC Mantegna (Ward)","Pseudo-CH",4.99668636852971
+3,"HC Mantegna (Ward)","Estabilidad (ARI)",0.678183148545023
+3,"PAM Mantegna","Silhouette",0.207418802708213
+3,"PAM Mantegna","Pseudo-CH",4.17493606010297
+3,"PAM Mantegna","Estabilidad (ARI)",0.596631262024027
+3,"k-Shape (SBD)","Silhouette",0.373010784865793
+3,"k-Shape (SBD)","Pseudo-CH",8.27571515462474
+4,"HC Mantegna (Ward)","Silhouette",0.307115034010003
+4,"HC Mantegna (Ward)","Pseudo-CH",5.97963741577833
+4,"HC Mantegna (Ward)","Estabilidad (ARI)",1
+4,"PAM Mantegna","Silhouette",0.307115034010003
+4,"PAM Mantegna","Pseudo-CH",5.97963741577833
+4,"PAM Mantegna","Estabilidad (ARI)",0.984749922134186
+4,"k-Shape (SBD)","Silhouette",0.500956444091823
+4,"k-Shape (SBD)","Pseudo-CH",13.5541562001361
+5,"HC Mantegna (Ward)","Silhouette",0.300024114799169
+5,"HC Mantegna (Ward)","Pseudo-CH",5.62083307088679
+5,"HC Mantegna (Ward)","Estabilidad (ARI)",0.986926525728714
+5,"PAM Mantegna","Silhouette",0.300024114799169
+5,"PAM Mantegna","Pseudo-CH",5.62083307088679
+5,"PAM Mantegna","Estabilidad (ARI)",0.982784035320003
+5,"k-Shape (SBD)","Silhouette",0.424688399399181
+5,"k-Shape (SBD)","Pseudo-CH",10.8903098624101
+6,"HC Mantegna (Ward)","Silhouette",0.296313531659489
+6,"HC Mantegna (Ward)","Pseudo-CH",5.40654255405992
+6,"HC Mantegna (Ward)","Estabilidad (ARI)",0.954582929137643
+6,"PAM Mantegna","Silhouette",0.296313531659489
+6,"PAM Mantegna","Pseudo-CH",5.40654255405992
+6,"PAM Mantegna","Estabilidad (ARI)",0.957235223102069
+6,"k-Shape (SBD)","Silhouette",0.417070223117393
+6,"k-Shape (SBD)","Pseudo-CH",13.2428623059983

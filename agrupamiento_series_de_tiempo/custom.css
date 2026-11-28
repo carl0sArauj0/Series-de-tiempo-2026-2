@@ -1,0 +1,434 @@
+/* ==========================================================================
+   AGRUPAMIENTO DE SERIES DE TIEMPO — hoja de estilo para revealjs
+   Paleta: #F8FAFC fondo · #0F2942 azul marino · #2563EB azul técnico
+           #0D9488 teal · #DC2626 coral · #64748B gris
+   ========================================================================== */
+
+:root {
+  --bg: #F8FAFC;
+  --navy: #0F2942;
+  --blue: #2563EB;
+  --teal: #0D9488;
+  --coral: #DC2626;
+  --gray: #64748B;
+  --line: #E2E8F0;
+  --soft: #F1F5F9;
+  --ink: #1E293B;
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+.reveal-viewport { background: var(--bg); }
+
+.reveal {
+  font-family: "Inter", "Source Sans 3", "Segoe UI", "Helvetica Neue",
+               "Liberation Sans", Arial, sans-serif;
+  font-size: 24px;
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.reveal .slides { text-align: left; }
+
+.reveal .slides section {
+  padding: 22px 44px 42px 44px;
+  background: var(--bg);
+}
+
+.reveal h1, .reveal h2, .reveal h3, .reveal h4 {
+  color: var(--navy);
+  font-weight: 800;
+  letter-spacing: -0.018em;
+  text-transform: none;
+  line-height: 1.12;
+}
+
+.reveal h2 {
+  font-size: 1.42em;
+  margin: 0 0 15px 0;
+  padding-bottom: 10px;
+  position: relative;
+}
+
+.reveal h2::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 74px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--blue), var(--teal));
+}
+
+.reveal h3 {
+  font-size: 0.96em;
+  color: var(--blue);
+  margin: 0 0 6px 0;
+}
+
+.eyebrow {
+  font-size: 0.50em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--blue);
+  font-weight: 800;
+  margin: 0 0 2px 0;
+}
+
+.reveal p { margin: 0 0 9px 0; line-height: 1.38; }
+.reveal ul, .reveal ol { margin: 2px 0 6px 1.12em; }
+.reveal li { margin-bottom: 6px; line-height: 1.34; }
+.reveal li::marker { color: var(--blue); }
+.reveal strong { color: var(--navy); font-weight: 700; }
+.reveal em { color: var(--navy); }
+.reveal a { color: var(--teal); text-decoration: none; }
+
+/* ---------- Columnas ---------- */
+.reveal .columns {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+}
+.reveal .column { padding: 0; }
+
+/* ---------- Cajas semánticas ---------- */
+.caja-def,
+.caja-intuicion,
+.caja-alerta,
+.caja-formal,
+.caja-dato {
+  border-radius: 10px;
+  padding: 9px 13px 10px 13px;
+  margin: 9px 0;
+  font-size: 0.80em;
+  line-height: 1.34;
+}
+
+.caja-def {
+  background: #EFF6FF;
+  border-left: 4px solid var(--blue);
+}
+.caja-def::before {
+  content: "Definición";
+  display: block;
+  font-size: 0.66em;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--blue);
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+
+.caja-intuicion {
+  background: #F0FDFA;
+  border-left: 4px solid var(--teal);
+}
+.caja-intuicion::before {
+  content: "Intuición clave";
+  display: block;
+  font-size: 0.66em;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--teal);
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+
+.caja-alerta {
+  background: #FEF2F2;
+  border-left: 4px solid var(--coral);
+}
+.caja-alerta::before {
+  content: "Cautela";
+  display: block;
+  font-size: 0.66em;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--coral);
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+
+.caja-formal {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 12px rgba(15, 41, 66, 0.06);
+}
+
+.caja-dato {
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--teal);
+}
+
+.caja-def p:last-child,
+.caja-intuicion p:last-child,
+.caja-alerta p:last-child,
+.caja-formal p:last-child,
+.caja-dato p:last-child { margin-bottom: 0; }
+
+/* ---------- Matemáticas ---------- */
+.reveal .math.display { font-size: 0.78em; }
+.reveal .math.inline  { font-size: 0.84em; }
+.reveal .katex-display { margin: 0.34em 0 !important; }
+.reveal .katex { font-size: 1.21em; }
+.reveal mjx-container[display="true"] {
+  font-size: 0.83em !important;
+  margin: 0.34em 0 !important;
+  max-width: 100%;
+}
+.reveal mjx-container:not([display="true"]) { font-size: 0.95em; }
+
+/* ---------- Tablas ---------- */
+.reveal .gt_table {
+  font-size: 10px;
+  width: 100% !important;
+  margin: 2px 0 4px 0;
+  font-family: inherit;
+}
+.reveal .gt_table .gt_col_heading {
+  background: var(--soft) !important;
+  color: var(--navy) !important;
+  padding: 3px 5px !important;
+  border-bottom: 1px solid #CBD5E1 !important;
+}
+.reveal .gt_table .gt_row {
+  padding: 2px 5px !important;
+  line-height: 1.2;
+}
+.reveal .gt_table .gt_title,
+.reveal .gt_table .gt_subtitle { font-size: 11px !important; }
+
+/* ---------- Imágenes ---------- */
+.reveal img {
+  border-radius: 7px;
+  box-shadow: 0 6px 18px rgba(15, 41, 66, 0.09);
+  background: #FFFFFF;
+}
+.reveal .sin-sombra img { box-shadow: none; }
+
+.fig-cap {
+  font-size: 0.50em;
+  color: var(--gray);
+  line-height: 1.25;
+  margin: 3px 0 8px 0;
+  text-align: left;
+}
+.fig-cap b { color: var(--navy); }
+
+/* ---------- Métricas ---------- */
+.stat-strip { display: flex; gap: 8px; margin: 10px 0 6px 0; }
+.stat {
+  flex: 1;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 6px 9px 7px 9px;
+}
+.stat .num {
+  display: block;
+  font-weight: 800;
+  color: var(--navy);
+  font-size: 1.06em;
+  line-height: 1.08;
+}
+.stat .lbl {
+  display: block;
+  color: var(--gray);
+  font-size: 0.52em;
+  line-height: 1.2;
+  margin-top: 1px;
+}
+.stat.azul { border-color: #BFDBFE; background: #EFF6FF; }
+.stat.teal { border-color: #99F6E4; background: #F0FDFA; }
+.stat.coral { border-color: #FECACA; background: #FEF2F2; }
+
+/* ---------- Pipeline ---------- */
+.pipeline {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  margin: 10px 0 8px 0;
+}
+.pipeline .step {
+  flex: 1;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 5px;
+  font-size: 0.52em;
+  line-height: 1.18;
+  text-align: center;
+  color: var(--navy);
+  font-weight: 700;
+}
+.pipeline .step b {
+  display: block;
+  color: var(--blue);
+  font-size: 1.22em;
+  line-height: 1.05;
+}
+.pipeline .step.t { border-color: #99F6E4; background: #F0FDFA; }
+.pipeline .step.t b { color: var(--teal); }
+
+/* ---------- Rejilla de figuras ---------- */
+.fig-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+}
+.fig-grid .cell { margin: 0; }
+.fig-grid img { max-height: 188px; width: 100%; object-fit: contain; }
+.fig-grid .fig-cap { margin-top: 2px; }
+
+/* ---------- Portada ---------- */
+.reveal #title-slide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  background:
+    radial-gradient(900px 460px at 88% 8%, #DBEAFE 0%, rgba(219, 234, 254, 0) 62%),
+    radial-gradient(700px 420px at 8% 100%, #F0FDFA 0%, rgba(240, 253, 250, 0) 62%),
+    linear-gradient(180deg, #F8FAFC 0%, #EEF6FF 100%);
+  padding: 0 78px;
+}
+.reveal #title-slide h1.title {
+  color: var(--navy);
+  font-size: 2.42em;
+  line-height: 1.06;
+  margin: 0 0 22px 0;
+  max-width: 980px;
+}
+.reveal #title-slide .subtitle {
+  color: #0F766E;
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.40;
+  letter-spacing: 0.002em;
+  max-width: 980px;
+  margin-top: 14px;
+  margin-bottom: 10px;
+}
+.reveal #title-slide .author,
+.reveal #title-slide .date {
+  color: var(--gray);
+  font-size: 0.60em;
+  margin: 8px 0 0 0;
+}
+.reveal #title-slide .quarto-title-authors {
+  display: block;
+  text-align: left;
+  margin: 0;
+}
+.reveal #title-slide .quarto-title-author {
+  padding-left: 0;
+  padding-right: 0;
+}
+.reveal #title-slide .quarto-title-author-name {
+  font-size: 0.80em;
+  font-weight: 500;
+  color: var(--navy);
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+.reveal #title-slide .date {
+  font-size: 0.56em;
+  margin-top: 4px;
+}
+
+/* ---------- Pie y numeración ---------- */
+.reveal .footer {
+  color: #94A3B8;
+  font-size: 10.5px;
+  left: 44px;
+  bottom: 9px;
+}
+.reveal .slide-number {
+  color: #94A3B8;
+  font-size: 10px;
+  right: 30px;
+  bottom: 3px;
+  background: transparent;
+  letter-spacing: 0.04em;
+}
+.reveal:has(#title-slide.present) .slide-number { opacity: 0; }
+
+.reveal .progress { color: var(--blue); height: 3px; }
+.reveal .controls { color: var(--blue); }
+
+/* ---------- Utilidades ---------- */
+.small { font-size: 0.86em; }
+.xsmall { font-size: 0.72em; }
+.muted { color: var(--gray); }
+.tight p { margin-bottom: 5px; }
+.mt0 { margin-top: 0 !important; }
+.mb0 { margin-bottom: 0 !important; }
+.coral { color: var(--coral); }
+.teal { color: var(--teal); }
+.azul { color: var(--blue); }
+.center { text-align: center; }
+.fuente {
+  font-size: 0.46em;
+  color: #94A3B8;
+  line-height: 1.3;
+  margin-top: 4px;
+}
+
+/* ---------- Referencias ---------- */
+.refs {
+  columns: 2;
+  column-gap: 26px;
+  font-size: 0.43em;
+  line-height: 1.38;
+  color: var(--gray);
+}
+.refs p { margin: 0 0 3px 0; }
+
+/* ---------- Ecuaciones que deben ocupar menos ancho ---------- */
+.eq-small .math.display { font-size: 0.66em !important; }
+.eq-small mjx-container[display="true"] {
+  font-size: 0.66em !important;
+  margin: 0.28em 0 !important;
+}
+
+/* ---------- Bloques de código R ---------- */
+.code-label {
+  font-size: 0.44em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--blue);
+  font-weight: 800;
+  margin: 4px 0 1px 0;
+}
+.reveal div.sourceCode {
+  border: none;
+  background: transparent;
+  margin: 0 0 5px 0;
+}
+.reveal pre {
+  width: 100%;
+  box-shadow: none;
+  background: #F8FAFC;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin: 2px 0 4px 0;
+  font-size: 0.47em;
+  line-height: 1.38;
+  overflow-x: auto;
+}
+.reveal pre code {
+  font-family: "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
+  background: transparent;
+  color: var(--navy);
+  padding: 0;
+  max-height: none;
+  white-space: pre;
+}
+.reveal code {
+  font-size: 0.88em;
+}

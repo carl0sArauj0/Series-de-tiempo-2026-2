@@ -1,0 +1,9 @@
+"metodo","indicador","k"
+"HC Mantegna (Ward)","Estabilidad (ARI)",4
+"PAM Mantegna","Estabilidad (ARI)",4
+"HC Mantegna (Ward)","Pseudo-CH",4
+"k-Shape (SBD)","Pseudo-CH",4
+"PAM Mantegna","Pseudo-CH",4
+"HC Mantegna (Ward)","Silhouette",4
+"k-Shape (SBD)","Silhouette",4
+"PAM Mantegna","Silhouette",4

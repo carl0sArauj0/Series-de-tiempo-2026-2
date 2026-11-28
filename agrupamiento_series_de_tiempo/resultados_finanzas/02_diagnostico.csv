@@ -1,0 +1,6 @@
+"metrica","valor"
+"p_opt",0
+"series_con_PACF_significativa",5
+"lags_PACF_significativos",6
+"series_ruido_blanco_rechazado",1
+"series_con_ARCH",10

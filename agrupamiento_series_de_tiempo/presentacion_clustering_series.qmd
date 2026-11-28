@@ -1,0 +1,829 @@
+---
+title: "Agrupamiento de Series de Tiempo"
+author: "Carlos Araújo y Julián Mesa"
+lang: es
+format:
+  revealjs:
+    theme: default
+    css: custom.css
+    slide-number: c/t
+    progress: true
+    controls: true
+    transition: fade
+    background-transition: fade
+    incremental: false
+    width: 1280
+    height: 720
+    margin: 0
+    center: false
+    embed-resources: true
+    self-contained: true
+    html-math-method: katex
+    title-slide-attributes:
+      data-background-color: "#F8FAFC"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+#| include: false
+
+suppressPackageStartupMessages(library(gt))
+dir <- "resultados_finanzas"
+
+adf     <- read.csv(file.path(dir, "01_adf.csv"), check.names = FALSE)
+bic     <- read.csv(file.path(dir, "02_bic.csv"), check.names = FALSE)
+diag    <- read.csv(file.path(dir, "02_diagnostico.csv"), check.names = FALSE)
+corr    <- read.csv(file.path(dir, "02_correlacion.csv"), check.names = FALSE)
+conf    <- read.csv(file.path(dir, "06_confusion.csv"), check.names = FALSE)
+res     <- read.csv(file.path(dir, "03_resultados.csv"), check.names = FALSE)
+kopt    <- read.csv(file.path(dir, "04_kopt.csv"), check.names = FALSE)
+tiempos <- read.csv(file.path(dir, "05_tiempos.csv"), check.names = FALSE)
+
+n_ari1      <- sum(res$ARI > 0.999)
+n_metodos   <- nrow(res)
+mejor       <- res[1, ]
+n_precios_I1 <- sum(adf$p_precio > 0.05)
+n_ret_I0     <- sum(adf$p_retorno < 0.05)
+cor_intra    <- corr$valor[corr$metrica == "cor_intra"]
+cor_inter    <- corr$valor[corr$metrica == "cor_inter"]
+p_opt        <- diag$valor[diag$metrica == "p_opt"]
+n_pacf       <- diag$valor[diag$metrica == "series_con_PACF_significativa"]
+n_ljung      <- diag$valor[diag$metrica == "series_ruido_blanco_rechazado"]
+n_arch       <- diag$valor[diag$metrica == "series_con_ARCH"]
+bic0         <- bic$BIC[bic$p == 0]
+bic1         <- bic$BIC[bic$p == 1]
+bic4         <- bic$BIC[bic$p == 4]
+ari_ret      <- conf$valor[conf$metrica == "ARI_retornos"]
+ari_pre      <- conf$valor[conf$metrica == "ARI_precios"]
+pur_ret      <- conf$valor[conf$metrica == "pureza_retornos"]
+pur_pre      <- conf$valor[conf$metrica == "pureza_precios"]
+
+res_sel <- res[res$Metodo %in% c(
+  "Jerárquico SBD (ward.D2)", "k-Shape (SBD)", "Jerárquico COR (ward.D2)",
+  "PAM + Mantegna", "Jerárquico DTW (average)", "Jerárquico COR (average)"),
+  c("Metodo", "ARI", "NMI", "Pureza", "Silhouette")]
+
+part_tab <- res[res$Metodo %in% c("PAM + Mantegna", "PAM + DTW", "k-Shape (SBD)"),
+                c("Metodo", "ARI", "Pureza", "Silhouette")]
+
+k_de <- function(m, ind) {
+  z <- kopt$k[kopt$metodo == m & kopt$indicador == ind]
+  if (length(z)) z else NA_integer_
+}
+kwide <- data.frame(
+  Método = unique(kopt$metodo),
+  Silhouette = vapply(unique(kopt$metodo), k_de, integer(1), ind = "Silhouette"),
+  `Pseudo-CH` = vapply(unique(kopt$metodo), k_de, integer(1), ind = "Pseudo-CH"),
+  Estabilidad = vapply(unique(kopt$metodo), k_de, integer(1), ind = "Estabilidad (ARI)"),
+  check.names = FALSE
+)
+
+tiempos_tab <- data.frame(
+  Distancia = tiempos$Distancia,
+  `Tiempo (ms)` = round(1000 * tiempos$Segundos, 1),
+  check.names = FALSE
+)
+
+tabla_gt <- function(df,
+                     cols = names(df)[vapply(df, is.numeric, logical(1))],
+                     dec = 2, fs = 8.6) {
+  gt(df) |>
+    fmt_number(columns = cols, decimals = dec) |>
+    sub_missing(missing_text = "—") |>
+    cols_align(align = "center", columns = cols) |>
+    tab_options(
+      table.font.size = px(fs),
+      table.width = "100%",
+      container.padding.x = px(0),
+      container.padding.y = px(1),
+      data_row.padding = px(2.2),
+      column_labels.font.weight = "bold",
+      column_labels.font.size = px(fs - 0.5),
+      table.border.top.color = "#0F2942",
+      table.border.top.width = px(2),
+      table.border.bottom.color = "#CBD5E1",
+      table.border.bottom.width = px(1),
+      column_labels.border.bottom.color = "#CBD5E1",
+      table_body.border.bottom.color = "#E2E8F0"
+    )
+}
+
+decisiones <- data.frame(
+  Decisión = c("Retornos logarítmicos", "z-score", "Mantegna (COR)",
+               "COR + Ward.D2", "SBD (Ward/k-Shape)", "p = 0 (sin AR)"),
+  Evidencia = c(sprintf("ADF: %d/%d precios I(1); %d/%d retornos I(0)",
+                        n_precios_I1, nrow(adf), n_ret_I0, nrow(adf)),
+                "Volatilidad anual 16–55%; escalas heterogéneas",
+                "Métrica estricta; O(T); correlación interpretable",
+                "ARI 1.00; Silhouette 0.307",
+                "ARI 1.00; Silhouette 0.501",
+                sprintf("PACF: %d/16 series; BIC mínimo en 0", n_pacf)),
+  Consecuencia = c("Elimina tendencia y nivel",
+                   "Distancias comparables; L2 ↔ ρ",
+                   "Ward y PAM heredan la desigualdad triangular",
+                   "Árbol interpretable en 4 bloques",
+                   "Mejor compactación; 4 ms por matriz",
+                   "No se fuerza p = 4 ni se usa GMM"),
+  check.names = FALSE
+)
+```
+
+## <span class="eyebrow">Ruta</span>Cuatro decisiones, una ruta reproducible
+
+<div class="center">
+![](figuras_teoria/teo_05_flujo_metodologico.png){fig-alt="Pipeline: datos, ADF, z-score, distancias, algoritmos y validación" width="94%"}
+</div>
+
+<div class="caja-intuicion" style="font-size:0.74em; margin-top:2px;">
+El script completo está en <code>Agrupacion Series de Tiempo 16 Series.R</code>. La lógica central son cuatro decisiones; el resto son diagnósticos, figuras y tablas.
+</div>
+
+<!-- ============================== 3. PROBLEMA ============================= -->
+
+## <span class="eyebrow">1 · Planteamiento</span>El problema: agrupar realizaciones, no puntos
+
+::: {.columns}
+::: {.column width="52%"}
+
+- $\{X_t^{(i)}\}_{t\in\mathbb{Z}}$, $i=1,\dots,n$: realizaciones de procesos estocásticos, posiblemente **no estacionarios**.
+- Buscamos una partición $\mathcal{C}=\{C_1,\dots,C_K\}$ de $\{1,\dots,n\}$: $C_k\neq\varnothing$, disjuntos, cobertura completa.
+- **Problema *ill-posed*:** sin etiquetas, la “verdad” depende de la representación, la disimilitud y el criterio de validación.
+
+$$
+\mu_k=\arg\min_{\mu}\sum_{i\in C_k} d\big(X^{(i)},\mu\big)^2
+$$
+
+<div class="fuente">Media de Fréchet: generaliza la media euclidiana a espacios métricos; puede no existir o no ser única.</div>
+
+:::
+::: {.column width="48%"}
+
+$$
+\min_{\mathcal{C}}\ \sum_{k=1}^{K}\sum_{i\in C_k} d^2\big(X^{(i)},\mu_k\big)
+$$
+
+<div class="pipeline">
+<div class="step"><b>1</b>Representación</div>
+<div class="step"><b>2</b>Disimilitud</div>
+<div class="step"><b>3</b>Algoritmo</div>
+<div class="step t"><b>4</b>Validación</div>
+</div>
+
+<div class="caja-intuicion">
+Agrupar series no es descubrir una verdad única: es hacer explícitas las decisiones que definen qué significa “parecido”. Cambiar una casilla cambia la partición.
+</div>
+
+:::
+:::
+
+<!-- ============================== 4. ADF + CÓDIGO ======================== -->
+
+## <span class="eyebrow">2 · Representación</span>Por qué retornos y no precios: ADF
+
+::: {.columns}
+::: {.column width="50%"}
+
+- **Precios:** `r n_precios_I1`/16 no rechazan raíz unitaria (ADF $p>0{,}05$); nivel, tendencia y escala se mezclan.
+- **Retornos:** `r n_ret_I0`/16 son estacionarios (ADF $p<0{,}01$). Modelamos forma y co-movimiento, no el nivel.
+- **Excepción:** CVX y JNJ rechazan; se mantiene la decisión por homogeneidad del panel.
+
+<div class="stat-strip">
+<div class="stat coral"><span class="num">`r n_precios_I1`/16</span><span class="lbl">precios I(1)</span></div>
+<div class="stat teal"><span class="num">`r n_ret_I0`/16</span><span class="lbl">retornos I(0)</span></div>
+<div class="stat"><span class="num">751</span><span class="lbl">retornos diarios</span></div>
+</div>
+
+<div class="code-label">En R</div>
+
+```r
+P <- leer_precios(tickers)$P      # 752 x 16
+R <- diff(log(P))               # 751 retornos
+adf.test(P[, "AAPL"])$p.value   # 0.409
+adf.test(R[, "AAPL"])$p.value   # 0.010
+```
+
+:::
+::: {.column width="50%"}
+
+<div class="center">
+![](resultados_finanzas/01_adf.png){fig-alt="P-valores ADF de precios y retornos por activo" width="100%"}
+</div>
+<div class="fig-cap"><b>ADF por activo.</b> Los precios se acumulan por encima de 0,05; los retornos caen al extremo inferior de la escala.</div>
+
+:::
+:::
+
+<!-- ============================== 5. Z-SCORE ============================== -->
+
+## <span class="eyebrow">2 · Representación</span>Estandarizar: la geometría de la correlación
+
+::: {.columns}
+::: {.column width="52%"}
+
+- $z_t^{(i)}=\big(r_t^{(i)}-\bar r^{(i)}\big)/s^{(i)}$: media 0, desviación 1.
+- **Identidad central:** si $z^{(i)},z^{(j)}$ están centrados y escalados,
+
+$$
+\big\|z^{(i)}-z^{(j)}\big\|_2^2=2(T-1)\big(1-\rho_{ij}\big)
+$$
+
+- **Prueba (2 líneas):** ambos tienen norma $\sqrt{T-1}$; al expandir,
+$\|a-b\|^2=\|a\|^2+\|b\|^2-2\langle a,b\rangle=2(T-1)(1-\rho)$.
+
+<div class="stat-strip">
+<div class="stat azul"><span class="num">`r sprintf("%.2f", cor_intra)`</span><span class="lbl">ρ intra-sector</span></div>
+<div class="stat teal"><span class="num">`r sprintf("%.2f", cor_inter)`</span><span class="lbl">ρ entre sectores</span></div>
+</div>
+
+<div class="code-label">En R</div>
+
+```r
+Z <- scale(R)                  # media 0, sd 1
+C <- cor(Z)                    # 16 x 16
+D_cor <- as.dist(sqrt(2 * (1 - C)))
+```
+
+:::
+::: {.column width="48%"}
+
+<div class="center">
+![](figuras_teoria/teo_02_zscore_geometria.png){fig-alt="Dos series con la misma forma y distinta volatilidad antes y después del z-score" height="160px"}
+</div>
+<div class="fig-cap"><b>Misma forma, distinta escala.</b> Tras el z-score las series colapsan: la forma queda aislada.</div>
+
+<div class="center">
+![](resultados_finanzas/02_matriz_correlacion.png){fig-alt="Matriz de correlación de retornos con bloques sectoriales" height="270px"}
+</div>
+<div class="fig-cap"><b>Bloques sectoriales.</b> ρ intra `r sprintf("%.2f", cor_intra)` vs. `r sprintf("%.2f", cor_inter)` entre sectores.</div>
+
+:::
+:::
+
+<!-- ============================== 6. MANTEGNA ============================ -->
+
+## <span class="eyebrow">3 · Disimilitud</span>Mantegna: de correlación a distancia métrica
+
+::: {.columns}
+::: {.column width="54%"}
+
+- **Métrica estricta:** (M1) $d(x,y)=0\iff x=y$; (M2) simetría; (M3) $d(x,z)\le d(x,y)+d(y,z)$.
+- **Mantegna (1999):** con vectores unitarios $u_X,u_Y$,
+
+$$
+d_{\text{COR}}(X,Y)=\sqrt{2(1-\rho_{XY})}=\|u_X-u_Y\|_2
+$$
+
+- **Por qué es métrica (2 líneas):** $\|u_X-u_Y\|^2=2-2\langle u_X,u_Y\rangle=2(1-\rho)$. La desigualdad triangular se hereda de la norma euclidiana.
+- En cambio, $1-\rho=\tfrac12\|u_X-u_Y\|^2$ es una distancia **al cuadrado** y puede violar (M3).
+
+<div class="caja-intuicion">
+La correlación no es una distancia; su raíz cuadrada sobre vectores unitarios sí lo es. Esa diferencia permite usar Ward y PAM con garantías.
+</div>
+
+:::
+::: {.column width="46%"}
+
+<div class="center">
+![](figuras_teoria/teo_04_mantegna_metrica.png){fig-alt="Curva de la distancia de Mantegna y esquema de vectores unitarios" width="100%"}
+</div>
+<div class="fig-cap"><b>Mantegna.</b> $\rho=1\mapsto0$, $\rho=0\mapsto\sqrt2$, $\rho=-1\mapsto2$.</div>
+
+<div class="code-label">En R</div>
+
+```r
+hclust(D_cor, method = "ward.D2")
+```
+
+:::
+:::
+
+<!-- ============================== 7. JERÁRQUICO ========================== -->
+
+## <span class="eyebrow">4 · Algoritmo</span>Jerárquico: enlace, árbol y decisión
+
+::: {.columns}
+::: {.column width="50%"}
+
+- **Aglomerativo:** de $n$ singletons a un árbol; cada fusión minimiza el criterio de enlace.
+- **Lance–Williams:**
+
+$$
+d(C_i\cup C_j,C_k)=\alpha_i d_{ik}+\alpha_j d_{jk}+\beta d_{ij}+\gamma|d_{ik}-d_{jk}|
+$$
+
+<div class="small">
+`average`: $\alpha_i=\alpha_j=\tfrac12$, $\beta=0$, $\gamma=0$. `complete`: $\gamma=\tfrac12$. `ward.D2` sobre $d_{ij}^2$:
+</div>
+
+$$
+d(ij,k)=\frac{(n_i+n_k)d_{ik}+(n_j+n_k)d_{jk}-n_k d_{ij}}{n_i+n_j+n_k}
+$$
+
+<div class="code-label">En R</div>
+
+```r
+hc <- hclust(D_cor, method = "ward.D2")
+cl <- cutree(hc, k = 4)
+```
+
+:::
+::: {.column width="50%"}
+
+<div class="center">
+![](resultados_finanzas/03_dendrograma.png){fig-alt="Dendrograma de Mantegna con Ward.D2 y cuatro bloques" height="330px"}
+</div>
+<div class="fig-cap"><b>Dendrograma de Mantegna + Ward.D2.</b> Cuatro bloques bien separados; ARI = 1,00 frente a los sectores reales.</div>
+
+:::
+:::
+
+<!-- ============================== 8. ENLACE × DISTANCIA ================== -->
+
+## <span class="eyebrow">4 · Algoritmo</span>El enlace no es neutro: ARI por distancia y enlace
+
+::: {.columns}
+::: {.column width="48%"}
+
+<div class="center">
+![](resultados_finanzas/04_enlaces.png){fig-alt="Mapa de calor de ARI según distancia y enlace" height="300px"}
+</div>
+<div class="fig-cap"><b>Ward.D2</b> separa los cuatro bloques con COR, DTW y SBD; <b>average/complete</b> se quedan en 0,59.</div>
+
+:::
+::: {.column width="52%"}
+
+```{r}
+#| echo: false
+tabla_gt(res_sel, cols = 2:5, dec = 2, fs = 8.2)
+```
+
+<div class="code-label">En R</div>
+
+```r
+for (enlace in c("average", "complete", "ward.D2")) {
+  cl <- cutree(hclust(D_cor, enlace), k = 4)
+  print(ari(cl, sectores))
+}
+```
+
+<div class="caja-intuicion">
+El enlace importa tanto como la distancia: SBD + Ward alcanza ARI 1,00 y Silhouette 0,50; SBD + average baja a 0,59.
+</div>
+
+:::
+:::
+
+<!-- ============================== 9. DTW ================================= -->
+
+## <span class="eyebrow">3 · Disimilitud</span>DTW: alineamiento elástico con banda
+
+<div class="center">
+![](figuras_teoria/teo_03_euclidiana_vs_dtw.png){fig-alt="Comparación entre emparejamiento lock-step, DTW y matriz de costo acumulado" height="250px"}
+</div>
+
+::: {.columns}
+::: {.column width="55%"}
+
+- **Camino** $\pi=\{(\pi_1(s),\pi_2(s))\}$ con frontera, monotonía y continuidad:
+$\pi_1(1)=\pi_2(1)=1$, $\pi_1(L)=\pi_2(L)=T$.
+- **Programación dinámica:**
+
+$$
+D(i,j)=c(i,j)+\min\{D(i-1,j),D(i,j-1),D(i-1,j-1)\}
+$$
+
+- **Banda de Sakoe–Chiba** $|i-j|\le w$: de $O(T^2)$ a $O(Tw)$.
+
+<div class="code-label">En R</div>
+
+```r
+D_dtw <- proxy::dist(t(Z), method = "DTW_BASIC",
+                     window.size = 10, normalize = TRUE)
+```
+
+:::
+::: {.column width="45%"}
+
+<div class="caja-dato small">
+<b>Resultado real.</b> DTW + Ward recupera ARI = 1,00, pero su Silhouette es 0,13: la partición es correcta y poco compacta. La matriz tarda 21 ms, ~10× más que Mantegna.
+</div>
+
+<div class="caja-intuicion">
+DTW compara formas aunque estén desfasadas; el precio es perder la desigualdad triangular y ganar sensibilidad al ruido y a $w$.
+</div>
+
+:::
+:::
+
+<!-- ============================== 10. SBD / K-SHAPE ====================== -->
+
+## <span class="eyebrow">3 · Disimilitud</span>SBD y k-Shape: comparar formas, no instantes
+
+::: {.columns}
+::: {.column width="54%"}
+
+- **Shape-Based Distance** (Paparrizos & Gravano, 2015): busca el mejor desfase.
+
+$$
+\text{SBD}(X,Y)=1-\max_{w}\text{NCC}_w(X,Y)
+$$
+
+$$
+\text{NCC}_w=\frac{\sum_t (X_t-\bar X)(Y_{t-w}-\bar Y)}
+{\|X-\bar X\|_2\,\|Y-\bar Y\|_2}
+$$
+
+- **Coste:** correlación cruzada vía FFT, $O(T\log T)$.
+- **k-Shape:** el centroide es el autovector dominante de la NCC agregada; eigenproblema $T\times T$.
+
+<div class="code-label">En R</div>
+
+```r
+ks <- nbest(tsclust(series, type = "partitional", k = 4,
+                    distance = "sbd", centroid = "shape",
+                    control = partitional_control(nrep = 5),
+                    seed = 2026))
+```
+
+:::
+::: {.column width="46%"}
+
+<div class="stat-strip">
+<div class="stat azul"><span class="num">1,00</span><span class="lbl">ARI</span></div>
+<div class="stat teal"><span class="num">0,501</span><span class="lbl">Silhouette</span></div>
+<div class="stat coral"><span class="num">4 ms</span><span class="lbl">matriz SBD</span></div>
+</div>
+
+<div class="caja-formal small">
+<b>Qué aporta.</b> SBD no empareja $t$ con $t$: busca el desfase que maximiza la correlación de forma. Por eso tolera rezagos que el lock-step castiga.
+</div>
+
+<div class="caja-dato">
+<b>Resultado real.</b> SBD + Ward y k-Shape empatan en ARI = 1,00 y Silhouette = 0,501. Es la mejor compactación entre los métodos que recuperan los cuatro sectores.
+</div>
+
+:::
+:::
+
+<!-- ============================== 11. PAM ================================ -->
+
+## <span class="eyebrow">4 · Algoritmo</span>PAM: medoides reales para cualquier disimilitud
+
+::: {.columns}
+::: {.column width="52%"}
+
+- **PAM (Kaufman & Rousseeuw):** el representante es un activo real, no un promedio.
+
+$$
+\min_{M:|M|=K}\sum_{i=1}^{n}\min_{m\in M}d(i,m)
+$$
+
+- Válido para **cualquier** disimilitud, incluidas DTW y SBD; no exige que el espacio sea euclidiano.
+- **Coste:** $O(n^2)$ en memoria; aquí $n=16$, trivial.
+
+<div class="code-label">En R</div>
+
+```r
+pam_cor <- pam(D_cor, k = 4, diss = TRUE)$clustering
+pam_dtw <- pam(D_dtw, k = 4, diss = TRUE)$clustering
+```
+
+:::
+::: {.column width="48%"}
+
+```{r}
+#| echo: false
+tabla_gt(part_tab, cols = 2:4, dec = 2, fs = 9.0)
+```
+
+<div class="fig-cap"><b>PAM sobre Mantegna y DTW.</b> El ARI es perfecto en ambos; la Silhouette distingue la calidad de la geometría.</div>
+
+<div class="caja-intuicion">
+PAM responde a “¿qué activo representa mejor a cada grupo?”. Es la versión interpretable de k-medias cuando la distancia no es euclidiana.
+</div>
+
+:::
+:::
+
+<!-- ============================== 12. COMPARACIÓN ======================== -->
+
+## <span class="eyebrow">5 · Validación</span>Comparación global: qué método y a qué costo
+
+::: {.columns}
+::: {.column width="55%"}
+
+<div class="center">
+![](resultados_finanzas/06_comparacion.png){fig-alt="Ranking de métodos por ARI" height="330px"}
+</div>
+<div class="fig-cap"><b>`r n_ari1` de `r n_metodos` combinaciones</b> alcanzan ARI 1,00; las otras cuatro se quedan en 0,59.</div>
+
+:::
+::: {.column width="45%"}
+
+- **SBD + Ward:** ARI 1,00; Silhouette 0,501; 4 ms.
+- **COR + Ward:** ARI 1,00; Silhouette 0,307; 2 ms.
+- **DTW:** ARI 1,00, pero Silhouette 0,130 y 21 ms.
+
+```{r}
+#| echo: false
+tabla_gt(tiempos_tab, cols = 2, dec = 1, fs = 9.0)
+```
+
+<div class="code-label">En R</div>
+
+```r
+res[order(-res$ARI, -res$Silhouette), ]
+```
+
+<div class="fuente">Matriz 16×16, 751 puntos, un núcleo. Los tiempos incluyen solo el cálculo de la matriz de distancias.</div>
+
+:::
+:::
+
+<!-- ============================== 13. VALIDACIÓN ========================= -->
+
+## <span class="eyebrow">5 · Validación</span>Validar: con etiquetas y sin etiquetas
+
+::: {.columns}
+::: {.column width="57%"}
+
+- **Externa** (si hay sectores): pureza y NMI;
+
+$$
+\text{Pureza}=\frac{1}{n}\sum_k\max_j|C_k\cap Y_j|,
+\qquad
+\text{NMI}=\frac{2\,I(C;Y)}{H(C)+H(Y)}
+$$
+
+- **ARI** (Hubert & Arabie, 1985): corrige el acuerdo por azar.
+
+::: {.eq-small}
+$$
+ARI=\frac{\sum_{ij}\binom{n_{ij}}{2}-\frac{\sum_i\binom{a_i}{2}\sum_j\binom{b_j}{2}}{\binom{n}{2}}}
+{\frac12\left[\sum_i\binom{a_i}{2}+\sum_j\binom{b_j}{2}\right]-\frac{\sum_i\binom{a_i}{2}\sum_j\binom{b_j}{2}}{\binom{n}{2}}}
+$$
+:::
+
+- **Interna:** Silhouette y Pseudo-CH vía Gower.
+
+::: {.eq-small}
+$$
+s(i)=\frac{b(i)-a(i)}{\max\{a(i),b(i)\}},\qquad
+CH=\frac{(B_{SS})/(K-1)}{(W_{SS})/(n-K)}
+$$
+:::
+
+<div class="fuente">$a_i=|C_i|$, $b_j=|Y_j|$, $n_{ij}=|C_i\cap Y_j|$. Gower: $T_{SS}=\frac{1}{2n}\sum d_{ij}^2$, $W_{SS}=\sum_k\frac{1}{2n_k}\sum_{C_k}d_{ij}^2$, $B_{SS}=T_{SS}-W_{SS}$.</div>
+
+:::
+::: {.column width="43%"}
+
+<div class="code-label">En R</div>
+
+```r
+ari(cl, sectores)
+mean(silhouette(cl, D_cor)[, "sil_width"])
+ch_gower(cl, D_cor)
+estabilidad(D_cor, 4, function(d)
+  cutree(hclust(d, "ward.D2"), 4))
+```
+
+<div class="caja-intuicion">
+Ningún indicador basta: ARI exige etiquetas, Silhouette y CH no las necesitan, y la estabilidad mide si la partición se reproduce al submuestrear.
+</div>
+
+<div class="caja-dato small">
+<b>En nuestros datos:</b> ARI = 1,00 y Silhouette = 0,501 (SBD + Ward); la estabilidad de Mantegna + Ward es 1,00 con $k=4$. La conclusión no depende de un solo número.
+</div>
+
+:::
+:::
+
+<!-- ============================== 14. SELECCIÓN K ======================== -->
+
+## <span class="eyebrow">5 · Validación</span>Elegir $k$ sin etiquetas: todas las rutas eligen 4
+
+::: {.columns}
+::: {.column width="55%"}
+
+<div class="center">
+![](resultados_finanzas/07_seleccion_k.png){fig-alt="Silhouette, Pseudo-CH y estabilidad para k de 2 a 6" width="100%"}
+</div>
+<div class="fig-cap"><b>Silhouette, Pseudo-CH y estabilidad</b> para $k=2,\dots,6$; la línea punteada marca $K=4$.</div>
+
+:::
+::: {.column width="45%"}
+
+```{r}
+#| echo: false
+tabla_gt(kwide, cols = 2:4, dec = 0, fs = 9.0)
+```
+
+<div class="fig-cap"><b>8 de 8 combinaciones con dato eligen $k=4$.</b> k-Shape no tiene estabilidad porque no se remuestrea su optimización.</div>
+
+<div class="code-label">En R</div>
+
+```r
+for (k in 2:6) {
+  cl <- cutree(hclust(D_cor, "ward.D2"), k)
+  c(sil = sil_media(cl, D_cor), ch = ch_gower(cl, D_cor))
+}
+```
+
+:::
+:::
+
+<!-- ============================== 15. AR(P) ============================== -->
+
+## <span class="eyebrow">6 · ¿Y el modelo AR?</span>ACF/PACF y BIC: por qué no usamos $p=4$
+
+<div class="center">
+![](resultados_finanzas/05_acf_pacf_bic.png){fig-alt="ACF y PACF de AAPL y BIC agregado para p de 0 a 6" height="290px"}
+</div>
+
+::: {.columns}
+::: {.column width="55%" .small}
+
+- **PACF:** solo `r n_pacf`/16 series tienen algún lag significativo; la ACF cae dentro de las bandas.
+- **BIC agregado:** mínimo en p = `r p_opt` (BIC = `r sprintf("%.0f", bic0)`), frente a `r sprintf("%.0f", bic1)` en p = 1 y `r sprintf("%.0f", bic4)` en p = 4.
+- **Ljung–Box:** `r n_ljung`/16 series rechazan ruido blanco en la media; `r n_arch`/16 muestran ARCH en la varianza.
+
+:::
+::: {.column width="45%"}
+
+<div class="code-label">En R</div>
+
+```r
+pacf(series$AAPL, lag.max = 10)
+bic <- sapply(0:6, function(p)
+  sum(sapply(series, bic_ar, p = p)))
+(0:6)[which.min(bic)]   # 0
+```
+
+<div class="caja-alerta small">
+Forzar $p=4$ no está justificado. Hay ARCH, pero eso afecta la varianza, no el orden AR de la media. Por eso se descarta AR($p$) + GMM.
+</div>
+
+:::
+:::
+
+<!-- ============================== 16. APT ================================ -->
+
+## <span class="eyebrow">7 · Cautela</span>El factor dominante puede reescribir $k$
+
+::: {.columns}
+::: {.column width="55%"}
+
+- **Modelo multifactorial (APT):**
+
+$$
+\begin{aligned}
+r_{i,t}={}&\alpha_i+\beta_{i,\text{mkt}}F_{\text{mkt},t}
++\beta_{i,\text{sec}}F_{\text{sec}(i),t}\\
+&+\gamma_iF_{\text{macro},t}+\varepsilon_{i,t}
+\end{aligned}
+$$
+
+- **Descomposición de covarianza** (factores ortogonales):
+
+::: {.eq-small}
+$$
+\begin{aligned}
+\operatorname{Cov}(r_i,r_j)={}&\beta_i\beta_j\sigma^2_{\text{mkt}}
++\beta_{i,\text{sec}}\beta_{j,\text{sec}}\sigma^2_{\text{sec}}
+\mathbf 1_{\{\text{sec}(i)=\text{sec}(j)\}}\\
+&+\sigma^2_\varepsilon\mathbf 1_{\{i=j\}}
+\end{aligned}
+$$
+:::
+
+- Si $\beta_{\text{mkt}}$ y $\sigma_{\text{mkt}}$ dominan, la correlación se acerca a un **factor común de rango 1**: Silhouette y CH pueden preferir $k=2$ o $k=3$ aunque existan cuatro sectores.
+
+:::
+::: {.column width="45%"}
+
+<div class="caja-alerta">
+Un $k\neq4$ no implica que no existan cuatro sectores. Puede implicar que el factor común domina la métrica y que la partición captura **exposición al mercado**, no industria.
+</div>
+
+<div class="caja-formal small">
+<b>Protocolo de robustez.</b>
+<ol style="margin-top:4px;">
+<li>Estimar $\hat\beta_{\text{mkt}}$ y residualizar $r_{i,t}$.</li>
+<li>Repetir el clustering sobre residuos y comparar $k$.</li>
+<li>Reportar el ARI entre particiones y la estabilidad.</li>
+</ol>
+</div>
+
+<div class="caja-dato small">
+<b>En esta muestra</b> el bloque sectorial domina (ρ intra `r sprintf("%.2f", cor_intra)` vs. `r sprintf("%.2f", cor_inter)` entre sectores) y $k=4$ es unánime. Con shocks comunes, el mercado puede imponer $k=2$–$3$.
+</div>
+
+:::
+:::
+
+<!-- ============================== 17. SÍNTESIS =========================== -->
+
+## <span class="eyebrow">8 · Síntesis</span>Qué recupera el mercado
+
+::: {.columns}
+::: {.column width="60%"}
+
+<div class="fig-grid">
+<div class="cell">
+![](resultados_finanzas/08_mds.png){fig-alt="MDS del mercado en los espacios Mantegna y DTW" height="168px"}
+<div class="fig-cap"><b>MDS:</b> COR y DTW ordenan el mercado distinto.</div>
+</div>
+<div class="cell">
+![](resultados_finanzas/09_confusion.png){fig-alt="Matriz de confusión de SBD + Ward y del clustering de precios" height="168px"}
+<div class="fig-cap"><b>Confusión:</b> retornos 16/16; precios 11/16.</div>
+</div>
+<div class="cell">
+![](resultados_finanzas/10_silhouette.png){fig-alt="Silhouette individual por activo para SBD + Ward" height="168px"}
+<div class="fig-cap"><b>Silhouette individual:</b> media 0,501.</div>
+</div>
+<div class="cell">
+<div class="caja-dato" style="margin:4px 0 0 0;">
+<b>SBD + Ward</b><br>
+ARI 1,00 · Sil 0,501<br>
+<b>COR + Ward</b><br>
+ARI 1,00 · Sil 0,307<br>
+<b>DTW + Ward</b><br>
+ARI 1,00 · Sil 0,130
+</div>
+</div>
+</div>
+
+:::
+::: {.column width="40%"}
+
+- **Ganador simple:** SBD + Ward logra ARI 1,00 y la mejor Silhouette (0,501); k-Shape empata.
+- **Mantegna** es la opción barata e interpretable: ARI 1,00, Silhouette 0,307, 2 ms.
+- **DTW** no mejora el ARI y cuesta 21 ms; su Silhouette revela baja compactación.
+- **Precios vs. retornos:** pureza `r sprintf("%.2f", pur_pre)` vs. `r sprintf("%.2f", pur_ret)`; la representación es la decisión que más cambia el resultado.
+
+<div class="fuente">Datos: 16 acciones, 751 retornos diarios, 2022-01-03 a 2024-12-30.</div>
+
+:::
+:::
+
+<!-- ============================== 18. DECISIONES ========================= -->
+
+## <span class="eyebrow">9 · Cierre</span>Registro de decisiones: cada elección tiene una prueba
+
+```{r}
+#| echo: false
+gt(decisiones) |>
+  cols_align("left", columns = 1:3) |>
+  tab_style(style = cell_text(weight = "bold", color = "#0F2942"),
+            locations = cells_body(columns = 1)) |>
+  tab_options(
+    table.font.size = px(9.8),
+    table.width = "100%",
+    container.padding.x = px(0),
+    container.padding.y = px(5),
+    data_row.padding = px(8),
+    column_labels.font.weight = "bold",
+    column_labels.font.size = px(9.4),
+    table.border.top.color = "#0F2942",
+    table.border.top.width = px(2),
+    table.border.bottom.color = "#CBD5E1",
+    table.border.bottom.width = px(1),
+    column_labels.border.bottom.color = "#CBD5E1",
+    table_body.border.bottom.color = "#E2E8F0"
+  )
+```
+
+<div class="fuente">Cada fila se puede rastrear a una tabla o figura de <code>resultados_finanzas/</code>. Ese es el criterio de rigor: no hay decisiones “por defecto”.</div>
+
+<!-- ============================== 19. CONCLUSIONES ======================= -->
+
+## <span class="eyebrow">Cierre</span>Conclusiones y referencias
+
+<ol class="small" style="margin-top:0;">
+<li><b>La representación manda.</b> Pasar de precios a retornos z lleva el ARI de `r sprintf("%.2f", ari_pre)` a `r sprintf("%.2f", ari_ret)`; ningún algoritmo compensa una serie no estacionaria.</li>
+<li><b>Mantegna convierte correlación en métrica.</b> Ward y PAM heredan la desigualdad triangular y producen una partición interpretable.</li>
+<li><b>SBD captura la forma.</b> SBD + Ward y k-Shape alcanzan ARI 1,00 con Silhouette 0,501; DTW no mejora el ARI y cuesta ~10× más.</li>
+<li><b>La validación se triangula.</b> Silhouette, Pseudo-CH y estabilidad eligen $k=4$ en las 8 combinaciones con dato.</li>
+<li><b>No se fuerza el modelo.</b> ACF/PACF y BIC eligen $p=0$; usar $p=4$ habría sido una decisión sin respaldo. Con ARCH, la varianza es otra historia.</li>
+</ol>
+
+<div class="refs">
+<p>Dickey, D. A. & Fuller, W. A. (1979). Distribution of the estimators for autoregressive time series with a unit root. <i>JASA</i>, 74, 427–431.</p>
+<p>Granger, C. W. J. & Newbold, P. (1974). Spurious regressions in econometrics. <i>Journal of Econometrics</i>, 2(2), 111–120.</p>
+<p>Mantegna, R. N. (1999). Hierarchical structure in financial markets. <i>European Physical Journal B</i>, 11, 193–197.</p>
+<p>Ward, J. H. (1963). Hierarchical grouping to optimize an objective function. <i>JASA</i>, 58, 236–244.</p>
+<p>Lance, G. N. & Williams, W. T. (1967). A general theory of classificatory sorting strategies. <i>Computer Journal</i>, 9, 373–380.</p>
+<p>Kaufman, L. & Rousseeuw, P. J. (1990). <i>Finding Groups in Data</i>. Wiley.</p>
+<p>Paparrizos, J. & Gravano, L. (2015). k-Shape: Efficient and accurate clustering of time series. <i>SIGMOD</i>, 1855–1870.</p>
+<p>Sakoe, H. & Chiba, S. (1978). Dynamic programming algorithm optimization for spoken word recognition. <i>IEEE ASSP</i>, 26(1), 43–49.</p>
+<p>Hubert, L. & Arabie, P. (1985). Comparing partitions. <i>Journal of Classification</i>, 2, 193–218.</p>
+<p>Rousseeuw, P. J. (1987). Silhouettes: a graphical aid to the interpretation and validation of cluster analysis. <i>JCAM</i>, 20, 53–65.</p>
+<p>Caliński, T. & Harabasz, J. (1974). A dendrite method for cluster analysis. <i>Communications in Statistics</i>, 3(1), 1–27.</p>
+<p>Ross, S. A. (1976). The arbitrage theory of capital asset pricing. <i>Journal of Economic Theory</i>, 13(3), 341–360.</p>
+</div>
+
+<div class="fuente">Datos: Yahoo Finance vía <code>quantmod</code>; 16 acciones, 751 retornos diarios, 2022-01-03 a 2024-12-30. Código: <code>Agrupacion Series de Tiempo 16 Series.R</code>.</div>
