@@ -9,6 +9,7 @@ curso: análisis descriptivo, ARMA/ARIMA/SARIMA y aprendizaje automático (árbo
 |---|---|
 | `01_PM10_mensual.ipynb`, `02_PM10_diaria.ipynb`, `03_PM10_horaria.ipynb` | Análisis completo de cada frecuencia, ya ejecutado |
 | `04_comparacion_final.ipynb` | Tabla final con todos los modelos en las tres frecuencias |
+| `05_reentrenamiento_validacion_pronostico.ipynb` | Reentrena los modelos elegidos con toda la serie, los valida y pronostica (1 a 2 min; requiere `resultados/`) |
 | `app.py`, `assets/` | App en Dash |
 | `pm10_arima.py` | Funciones de carga, pruebas, estimación, diagnóstico y Diebold-Mariano |
 | `pm10_ml.py` | Estrategias de pronóstico, validación y búsqueda de hiperparámetros |
