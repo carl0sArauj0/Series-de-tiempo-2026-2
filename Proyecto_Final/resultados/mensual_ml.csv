@@ -1,0 +1,41 @@
+Modelo,Estrategia,Validación,Búsqueda,Hiperparámetros,Épocas,RECM val,RECM test,Mejora vs persistencia (%)
+Árbol,recursiva,simple,grid,"{'max_depth': 5, 'min_samples_leaf': 2}",,6.6964,8.7943,34.4346
+Árbol,recursiva,secuencial,grid,"{'max_depth': 4, 'min_samples_leaf': 10}",,11.2437,6.3692,52.5145
+Árbol,directa_h,simple,grid,"{'max_depth': 5, 'min_samples_leaf': 2}",,11.1429,11.9372,11.0026
+Árbol,directa_h,secuencial,grid,"{'max_depth': 10, 'min_samples_leaf': 2}",,10.8702,13.9068,-3.6819
+Árbol,directa_multi,simple,grid,"{'max_depth': 7, 'min_samples_leaf': 10}",,9.1698,11.9880,10.6238
+Árbol,directa_multi,secuencial,grid,"{'max_depth': 2, 'min_samples_leaf': 1}",,12.0665,12.5918,6.1225
+Árbol,mimo,simple,grid,"{'max_depth': 10, 'min_samples_leaf': 5}",,6.9186,9.4427,29.6000
+Árbol,mimo,secuencial,grid,"{'max_depth': 10, 'min_samples_leaf': 2}",,10.2876,10.2256,23.7636
+MLP,recursiva,simple,random,"{'capas': (8,), 'activacion': 'relu', 'tasa': 0.003, 'lote': 32}",48,6.9637,5.5597,58.5496
+MLP,recursiva,simple,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",5,7.3539,8.1962,38.8934
+MLP,recursiva,secuencial,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",8,8.0475,8.7237,34.9610
+MLP,recursiva,secuencial,hyperband,"{'capas': (8,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",6,7.7575,5.6323,58.0086
+MLP,directa_h,simple,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",8,7.9353,7.7438,42.2666
+MLP,directa_h,simple,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",8,7.9353,7.7438,42.2666
+MLP,directa_h,secuencial,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",15,8.5364,7.5060,44.0390
+MLP,directa_h,secuencial,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",15,8.5364,7.5060,44.0390
+MLP,directa_multi,simple,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",13,10.0493,9.4874,29.2671
+MLP,directa_multi,simple,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",13,10.0493,9.4874,29.2671
+MLP,directa_multi,secuencial,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",8,12.2118,9.4923,29.2309
+MLP,directa_multi,secuencial,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",8,12.2118,9.4923,29.2309
+MLP,mimo,simple,random,"{'capas': (8,), 'activacion': 'relu', 'tasa': 0.003, 'lote': 32}",59,8.8821,8.7810,34.5333
+MLP,mimo,simple,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",24,11.2483,7.1091,46.9982
+MLP,mimo,secuencial,random,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",26,10.4448,7.0770,47.2379
+MLP,mimo,secuencial,hyperband,"{'capas': (16,), 'activacion': 'relu', 'tasa': 0.01, 'lote': 32}",26,10.4448,7.0770,47.2379
+LSTM,recursiva,simple,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",60,6.1596,6.4025,52.2666
+LSTM,recursiva,simple,hyperband,"{'capas': (32,), 'tasa': 0.001, 'lote': 32}",60,6.1684,5.7337,57.2526
+LSTM,recursiva,secuencial,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",46,6.6711,6.2207,53.6217
+LSTM,recursiva,secuencial,hyperband,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",46,6.6711,6.2207,53.6217
+LSTM,directa_h,simple,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",48,6.0616,5.2372,60.9544
+LSTM,directa_h,simple,hyperband,"{'capas': (8,), 'tasa': 0.003, 'lote': 16}",12,6.4251,5.6188,58.1091
+LSTM,directa_h,secuencial,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",17,6.9652,5.7696,56.9849
+LSTM,directa_h,secuencial,hyperband,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",17,6.9652,5.7696,56.9849
+LSTM,directa_multi,simple,random,"{'capas': (8,), 'tasa': 0.001, 'lote': 32}",52,6.4439,6.1292,54.3040
+LSTM,directa_multi,simple,hyperband,"{'capas': (8,), 'tasa': 0.003, 'lote': 16}",28,6.6345,5.9499,55.6411
+LSTM,directa_multi,secuencial,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",35,6.7370,6.1519,54.1346
+LSTM,directa_multi,secuencial,hyperband,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",35,6.7370,6.1519,54.1346
+LSTM,mimo,simple,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",60,7.5206,6.0792,54.6769
+LSTM,mimo,simple,hyperband,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",60,7.5206,6.0792,54.6769
+LSTM,mimo,secuencial,random,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",59,6.9426,6.0716,54.7337
+LSTM,mimo,secuencial,hyperband,"{'capas': (16,), 'tasa': 0.003, 'lote': 16}",59,6.9426,6.0716,54.7337

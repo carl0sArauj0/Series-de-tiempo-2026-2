@@ -1,0 +1,9 @@
+Modelo,RMSE,MAE,MAPE,RMSE / ingenuo est.,Especificación
+SARIMA variante d=1,10.3880,8.1774,25.8054,0.7565,"SARIMA(2,1,1)(0,1,1)7"
+SARIMA,10.4649,8.1944,25.5200,0.7621,"SARIMA(2,0,1)(0,1,1)7+deriva"
+MLP,11.1191,8.8103,29.0526,0.8097,"directa_h, {'capas': (8,), 'activacion': 'relu', 'tasa': 0.003, 'lote': 128}"
+LSTM,11.2541,8.9576,30.3044,0.8195,"recursiva, {'capas': (32,), 'tasa': 0.001, 'lote': 128}"
+ARIMA,11.3129,8.8964,28.8139,0.8238,"ARMA(2,1) sobre la diferencia = ARIMA con d=1 y deriva"
+Árbol,12.2294,9.5541,31.6394,0.8906,"directa_multi, {'max_depth': 5, 'min_samples_leaf': 10}"
+Ingenuo estacional,13.7324,10.6850,34.2679,1.0000,
+Persistencia,15.1355,11.9769,39.9547,1.1022,

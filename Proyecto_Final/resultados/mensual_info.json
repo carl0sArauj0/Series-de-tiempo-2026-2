@@ -1,0 +1,17 @@
+{
+ "lambda": 0.37,
+ "s": 12,
+ "H": 6,
+ "transformacion": "BoxCox(PM10, 0.37)",
+ "sarima": "SARIMA(1,0,1)(0,1,1)12+deriva",
+ "variante": "SARIMA(0,1,1)(0,1,1)12",
+ "arma": "ARMA(2,1)",
+ "lags_ml": [
+  4,
+  7,
+  11,
+  12
+ ],
+ "corte": "2021-05-01 00:00:00",
+ "origenes": 39
+}

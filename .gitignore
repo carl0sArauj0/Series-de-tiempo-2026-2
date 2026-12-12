@@ -3,3 +3,4 @@ venv/
 Redes_Neuronales/busqueda_hiperparametros/
 
 .katex_cache/
+.venv/

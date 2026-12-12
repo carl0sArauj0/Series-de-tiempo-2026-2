@@ -1,0 +1,22 @@
+Modelo,Rival,DM,p
+SARIMA variante d=1,Persistencia,-13.954241,0.000000
+SARIMA variante d=1,Ingenuo estacional,-10.336539,0.000000
+SARIMA variante d=1,SARIMA,-1.008947,0.313186
+SARIMA,Persistencia,-13.639950,0.000000
+SARIMA,Ingenuo estacional,-9.724760,0.000000
+MLP,Persistencia,-12.329609,0.000000
+MLP,Ingenuo estacional,-9.085190,0.000000
+MLP,SARIMA,3.277661,0.001074
+LSTM,Persistencia,-11.386904,0.000000
+LSTM,Ingenuo estacional,-8.184201,0.000000
+LSTM,SARIMA,3.469073,0.000539
+ARIMA,Persistencia,-12.244733,0.000000
+ARIMA,Ingenuo estacional,-7.582701,0.000000
+ARIMA,SARIMA,5.811435,0.000000
+Árbol,Persistencia,-10.050486,0.000000
+Árbol,Ingenuo estacional,-4.214107,0.000027
+Árbol,SARIMA,6.930305,0.000000
+Ingenuo estacional,Persistencia,-3.283242,0.001053
+Ingenuo estacional,SARIMA,9.724760,0.000000
+Persistencia,Ingenuo estacional,3.283242,0.001053
+Persistencia,SARIMA,13.639950,0.000000
