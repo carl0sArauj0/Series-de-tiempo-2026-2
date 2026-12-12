@@ -39,7 +39,7 @@ jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeou
 jupyter nbconvert --to notebook --execute --inplace 04_comparacion_final.ipynb
 ```
 
-Tiempos en un portátil con 16 GB de RAM: mensual 11 min, diaria 12 min, horaria 2 h 20 min. Los errores de las redes
+Tiempos en un portátil con 16 GB de RAM: mensual 11 min, diaria 12 min, horaria 2 h 20 min (la versión guardada reutilizó los entrenamientos ya hechos y por eso imprime tiempos menores). Los errores de las redes
 pueden variar en los últimos decimales de un computador a otro.
 
 La corrida horaria usa hasta unos 4 GB de memoria con 2 procesos en paralelo, el valor por defecto. Con más memoria se
@@ -91,7 +91,8 @@ la mensual ningún modelo mejora significativamente al ingenuo estacional.
 ## Diferencias con las entregas en R
 
 - **Estimación horaria.** Por suma condicional de cuadrados (CSS): la máxima verosimilitud exacta con periodo 24 y
-  126 000 datos no es viable. El cuaderno 03 compara las dos en una submuestra.
+  126 000 datos no es viable. El cuaderno 03 compara las dos en una submuestra. Al reestimar con toda la serie se parte
+  también de los coeficientes del entrenamiento, para no quedar en un óptimo local (cuaderno 05, sección 3.5).
 - **Raíces.** En la parte regular se exige módulo mayor que 1.001, como en la entrega 3. En la estacional se exige mayor
   que 1, porque la estacionalidad es casi fija y Θ queda cerca de −1; con 1.001 se descartaban los modelos que
   pasan Ljung-Box.

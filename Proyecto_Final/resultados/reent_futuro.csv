@@ -74,7 +74,7 @@ diaria,2025-01-03 00:00:00,LSTM,40.388
 horaria,2025-01-01 00:00:00,Persistencia,45.670
 horaria,2025-01-01 00:00:00,Ingenuo estacional,37.000
 horaria,2025-01-01 00:00:00,ARIMA,44.209
-horaria,2025-01-01 00:00:00,SARIMA,42.984
+horaria,2025-01-01 00:00:00,SARIMA,42.461
 horaria,2025-01-01 00:00:00,SARIMA variante d=1,42.514
 horaria,2025-01-01 00:00:00,Árbol,
 horaria,2025-01-01 00:00:00,MLP,
@@ -82,7 +82,7 @@ horaria,2025-01-01 00:00:00,LSTM,
 horaria,2025-01-01 01:00:00,Persistencia,45.670
 horaria,2025-01-01 01:00:00,Ingenuo estacional,31.450
 horaria,2025-01-01 01:00:00,ARIMA,41.339
-horaria,2025-01-01 01:00:00,SARIMA,40.453
+horaria,2025-01-01 01:00:00,SARIMA,39.513
 horaria,2025-01-01 01:00:00,SARIMA variante d=1,39.490
 horaria,2025-01-01 01:00:00,Árbol,
 horaria,2025-01-01 01:00:00,MLP,
@@ -90,7 +90,7 @@ horaria,2025-01-01 01:00:00,LSTM,
 horaria,2025-01-01 02:00:00,Persistencia,45.670
 horaria,2025-01-01 02:00:00,Ingenuo estacional,33.730
 horaria,2025-01-01 02:00:00,ARIMA,38.466
-horaria,2025-01-01 02:00:00,SARIMA,38.423
+horaria,2025-01-01 02:00:00,SARIMA,37.273
 horaria,2025-01-01 02:00:00,SARIMA variante d=1,37.228
 horaria,2025-01-01 02:00:00,Árbol,
 horaria,2025-01-01 02:00:00,MLP,
@@ -98,7 +98,7 @@ horaria,2025-01-01 02:00:00,LSTM,
 horaria,2025-01-01 03:00:00,Persistencia,45.670
 horaria,2025-01-01 03:00:00,Ingenuo estacional,34.240
 horaria,2025-01-01 03:00:00,ARIMA,36.295
-horaria,2025-01-01 03:00:00,SARIMA,37.936
+horaria,2025-01-01 03:00:00,SARIMA,36.662
 horaria,2025-01-01 03:00:00,SARIMA variante d=1,36.531
 horaria,2025-01-01 03:00:00,Árbol,
 horaria,2025-01-01 03:00:00,MLP,
@@ -106,7 +106,7 @@ horaria,2025-01-01 03:00:00,LSTM,
 horaria,2025-01-01 04:00:00,Persistencia,45.670
 horaria,2025-01-01 04:00:00,Ingenuo estacional,34.110
 horaria,2025-01-01 04:00:00,ARIMA,35.001
-horaria,2025-01-01 04:00:00,SARIMA,38.235
+horaria,2025-01-01 04:00:00,SARIMA,36.966
 horaria,2025-01-01 04:00:00,SARIMA variante d=1,36.798
 horaria,2025-01-01 04:00:00,Árbol,
 horaria,2025-01-01 04:00:00,MLP,
@@ -114,7 +114,7 @@ horaria,2025-01-01 04:00:00,LSTM,
 horaria,2025-01-01 05:00:00,Persistencia,45.670
 horaria,2025-01-01 05:00:00,Ingenuo estacional,36.140
 horaria,2025-01-01 05:00:00,ARIMA,34.474
-horaria,2025-01-01 05:00:00,SARIMA,41.059
+horaria,2025-01-01 05:00:00,SARIMA,39.772
 horaria,2025-01-01 05:00:00,SARIMA variante d=1,39.527
 horaria,2025-01-01 05:00:00,Árbol,
 horaria,2025-01-01 05:00:00,MLP,
@@ -122,7 +122,7 @@ horaria,2025-01-01 05:00:00,LSTM,
 horaria,2025-01-01 06:00:00,Persistencia,45.670
 horaria,2025-01-01 06:00:00,Ingenuo estacional,39.450
 horaria,2025-01-01 06:00:00,ARIMA,34.489
-horaria,2025-01-01 06:00:00,SARIMA,45.681
+horaria,2025-01-01 06:00:00,SARIMA,44.375
 horaria,2025-01-01 06:00:00,SARIMA variante d=1,43.982
 horaria,2025-01-01 06:00:00,Árbol,
 horaria,2025-01-01 06:00:00,MLP,
@@ -130,7 +130,7 @@ horaria,2025-01-01 06:00:00,LSTM,
 horaria,2025-01-01 07:00:00,Persistencia,45.670
 horaria,2025-01-01 07:00:00,Ingenuo estacional,37.240
 horaria,2025-01-01 07:00:00,ARIMA,34.803
-horaria,2025-01-01 07:00:00,SARIMA,48.764
+horaria,2025-01-01 07:00:00,SARIMA,47.581
 horaria,2025-01-01 07:00:00,SARIMA variante d=1,47.052
 horaria,2025-01-01 07:00:00,Árbol,
 horaria,2025-01-01 07:00:00,MLP,
@@ -138,7 +138,7 @@ horaria,2025-01-01 07:00:00,LSTM,
 horaria,2025-01-01 08:00:00,Persistencia,45.670
 horaria,2025-01-01 08:00:00,Ingenuo estacional,41.020
 horaria,2025-01-01 08:00:00,ARIMA,35.205
-horaria,2025-01-01 08:00:00,SARIMA,51.112
+horaria,2025-01-01 08:00:00,SARIMA,49.866
 horaria,2025-01-01 08:00:00,SARIMA variante d=1,48.925
 horaria,2025-01-01 08:00:00,Árbol,
 horaria,2025-01-01 08:00:00,MLP,
@@ -146,7 +146,7 @@ horaria,2025-01-01 08:00:00,LSTM,
 horaria,2025-01-01 09:00:00,Persistencia,45.670
 horaria,2025-01-01 09:00:00,Ingenuo estacional,36.700
 horaria,2025-01-01 09:00:00,ARIMA,35.553
-horaria,2025-01-01 09:00:00,SARIMA,48.077
+horaria,2025-01-01 09:00:00,SARIMA,46.998
 horaria,2025-01-01 09:00:00,SARIMA variante d=1,45.846
 horaria,2025-01-01 09:00:00,Árbol,
 horaria,2025-01-01 09:00:00,MLP,
@@ -154,7 +154,7 @@ horaria,2025-01-01 09:00:00,LSTM,
 horaria,2025-01-01 10:00:00,Persistencia,45.670
 horaria,2025-01-01 10:00:00,Ingenuo estacional,30.490
 horaria,2025-01-01 10:00:00,ARIMA,35.775
-horaria,2025-01-01 10:00:00,SARIMA,44.104
+horaria,2025-01-01 10:00:00,SARIMA,43.200
 horaria,2025-01-01 10:00:00,SARIMA variante d=1,41.856
 horaria,2025-01-01 10:00:00,Árbol,
 horaria,2025-01-01 10:00:00,MLP,
@@ -162,7 +162,7 @@ horaria,2025-01-01 10:00:00,LSTM,
 horaria,2025-01-01 11:00:00,Persistencia,45.670
 horaria,2025-01-01 11:00:00,Ingenuo estacional,26.490
 horaria,2025-01-01 11:00:00,ARIMA,35.859
-horaria,2025-01-01 11:00:00,SARIMA,39.455
+horaria,2025-01-01 11:00:00,SARIMA,38.787
 horaria,2025-01-01 11:00:00,SARIMA variante d=1,37.486
 horaria,2025-01-01 11:00:00,Árbol,36.263
 horaria,2025-01-01 11:00:00,MLP,33.479

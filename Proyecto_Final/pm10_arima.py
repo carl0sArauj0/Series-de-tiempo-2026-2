@@ -181,11 +181,12 @@ class Sarima:
     notas: phi(z) = 1 - phi1 z - ..., theta(z) = 1 + theta1 z + ...
     """
 
-    def __init__(self, y, orden, estacional=(0, 0, 0), s=1, media=False, xreg=None, nombres_xreg=(), metodo="ML"):
+    def __init__(self, y, orden, estacional=(0, 0, 0), s=1, media=False, xreg=None, nombres_xreg=(), metodo="ML", inicio=None):
         lista = lambda k: list(range(1, k + 1)) if isinstance(k, int) else list(k)
         self.ar, self.d, self.ma = lista(orden[0]), orden[1], lista(orden[2])
         self.sar, self.D, self.sma = lista(estacional[0]), estacional[1], lista(estacional[2])
         self.s, self.media, self.metodo = s, media, metodo
+        self.inicio = inicio                     # opcional: coeficientes de un ajuste anterior, otro punto de partida
         self.y = np.asarray(y, float)
         self.w = diferenciar(self.y, self.d, self.D, s)
         # La media de w es la deriva del modelo en niveles (Def. 7.1)
@@ -242,6 +243,8 @@ class Sarima:
                                  [ma1] + [0.0] * (len(self.ma) - 1) if self.ma else [],
                                  [0.0] * len(self.sar), [-0.5] * len(self.sma)])
             ajustes.append(optimize.least_squares(f, x0, method="trf", x_scale="jac"))
+        if self.inicio is not None:
+            ajustes.append(optimize.least_squares(f, self.inicio, method="trf", x_scale="jac"))
         r = min(ajustes, key=lambda a: a.cost)
         self.params, self.resid = r.x, self._residuales_css(r.x, w, X)
         self.sigma2 = np.mean(self.resid ** 2)
