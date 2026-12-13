@@ -1,0 +1,709 @@
+##1. SERIE ORIGINAL Y BOX-COX
+
+```{r importar-datos, message=FALSE, warning=FALSE}
+library(readxl)
+
+datos <- read_excel("ISE2005_2026.xlsx", sheet = "Hoja1")
+
+ISE <- ts(
+  datos$Iset,
+  start = c(2005, 1),
+  frequency = 12
+)
+
+head(ISE)
+```
+
+```{r grafico-ise, fig.width=10, fig.height=5}
+plot(
+  ISE,
+  main = "Índice de Seguimiento a la Economía (ISE)",
+  xlab = "Año",
+  ylab = "Índice ISE",
+  col = "blue",
+  lwd = 2
+)
+```
+
+```{r boxcox-ise, echo=FALSE, fig.width=10, fig.height=5}
+
+# Estimación de lambda
+forecast::BoxCox.lambda(ISE, method="guerrero", lower=0)
+forecast::BoxCox.lambda(ISE, method="loglik", lower=0)
+
+# Transformación logarítmica
+logISE <- log(ISE)
+
+# Gráfico de la serie transformada
+plot(logISE,
+     main="Transformación logarítmica del ISE",
+     xlab="Año",
+     ylab="Log(ISE)",
+     col="blue",
+     lwd=2)
+
+```
+
+```{r acf-pacf-ise, fig.width=12, fig.height=5}
+par(mfrow = c(1, 2))
+
+acf(
+  logISE,
+  lag.max = 60,
+  main = "ACF - ISE"
+)
+
+pacf(
+  logISE,
+  lag.max = 60,
+  main = "PACF - ISE"
+)
+
+par(mfrow = c(1, 1))
+```
+
+##2. Prueba de raíz unitaria (d)
+
+```{r ISE_raiz_unitaria, fig.width=10, fig.height=5}
+# ==========================================
+# 1. Pruebas de raíz unitaria: serie logISE
+# ==========================================
+# Selección de un modelo AR mediante AIC
+ar(logISE)
+
+# Dickey-Fuller aumentada
+aTSA::adf.test(logISE, nlag = 13)
+
+# ADF sin constante ni tendencia
+summary(urca::ur.df(logISE, type = "none", lags = 12))
+
+# ADF con constante
+summary(urca::ur.df(logISE, type = "drift", lags = 12))
+
+# ADF con constante y tendencia
+summary(urca::ur.df(logISE, type = "trend", lags = 12))
+
+```
+
+```{r diferencia-log-ise, fig.width=10, fig.height=5}
+#Sí hubo raíz unitaria.
+
+dlogISE <- diff(logISE)
+
+plot(
+  dlogISE,
+  main = "Primera diferencia de log(ISE)",
+  xlab = "Año",
+  ylab = "Diferencia logarítmica del ISE",
+  col = "blue",
+  lwd = 2
+)
+```
+
+```{r acf-pacf-ise-diferenciado, fig.width=12, fig.height=5}
+par(mfrow = c(1, 2))
+
+acf(
+ dlogISE,
+  lag.max = 60,
+  main = "ACF - ISE"
+)
+
+pacf(
+dlogISE,
+  lag.max = 60,
+  main = "PACF - ISE"
+)
+
+par(mfrow = c(1, 1))
+```
+
+```{r prueba-raiz-dlogISE, fig.width=10, fig.height=5}
+# ==========================================
+# 1. Pruebas de raíz unitaria: serie difflogISE
+# ==========================================
+# Selección de un modelo AR mediante AIC
+ar(dlogISE)
+
+# Dickey-Fuller aumentada
+aTSA::adf.test(dlogISE, nlag = 12)
+
+# ADF sin constante ni tendencia
+summary(urca::ur.df(dlogISE, type = "none", lags = 11))
+
+# ADF con constante
+summary(urca::ur.df(dlogISE, type = "drift", lags = 11))
+
+# ADF con constante y tendencia
+summary(urca::ur.df(dlogISE, type = "trend", lags = 11))
+
+```
+
+## 3. Componente estacional (D)
+
+```{r identificacion-D-ise}
+monthplot(dlogISE)
+spectrum(dlogISE)
+forecast::nsdiffs(dlogISE)
+```
+
+```{r diferencia-estacional-ise}
+# Diferencia estacional de 12 meses (D = 1)
+
+DdlogISE <- diff(dlogISE, lag = 12)
+```
+
+```{r comparar-diferencias-ise, fig.width=10, fig.height=7}
+par(mfrow = c(2, 1))
+
+plot(dlogISE,
+     main = "ISE con diferencia ordinaria",
+     xlab = "Año",
+     ylab = "dlogISE")
+
+plot(DdlogISE,
+     main = "ISE con diferencia ordinaria y estacional",
+     xlab = "Año",
+     ylab = "DdlogISE")
+
+par(mfrow = c(1, 1))
+```
+
+```{r analisis-estacional-ise, fig.width=10, fig.height=5}
+# Gráfico mensual
+monthplot(DdlogISE)
+
+# Espectro
+spectrum(DdlogISE)
+
+# Número de diferencias estacionales adicionales
+forecast::nsdiffs(DdlogISE)
+```
+
+```{r identificacion-sarima-ise, fig.width=12, fig.height=5}
+# Autocorrelogramas de la serie estacionarizada
+
+par(mfrow = c(1, 2))
+
+acf(DdlogISE,
+    lag.max = 50,
+    ci.type = "ma",
+    main = "ACF del ISE")
+
+pacf(DdlogISE,
+     lag.max = 50,
+     main = "PACF del ISE")
+
+par(mfrow = c(1, 1))
+
+#Parecen órdenes : p=2, q=2 (Acá no es claro si es Ar,Ma o Arma) | Q=1 | El ciclo es 12.
+```
+
+##4. Ajuste modelo Sarima
+
+```{r ajuste-sarima-ma2}
+# Modelo 1: MA(2) no estacional y MA(1) estacional
+#SARIMA(0,1,2)(0,1,1)₁₂
+
+modelo_ma2 <- forecast::Arima(
+  ISE,
+  order = c(0, 1, 2),
+  seasonal = list(
+    order = c(0, 1, 1),
+    period = 12
+  ),
+  lambda = 0
+)
+
+modelo_ma2
+
+# Significancia de los coeficientes
+lmtest::coeftest(modelo_ma2)
+```
+
+```{r ajuste-sarima-ar2}
+# Modelo 2: AR(2) no estacional y MA(1) estacional
+#SARIMA(2,1,0)(0,1,1)₁₂
+modelo_ar2 <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(
+    order = c(0, 1, 1),
+    period = 12
+  ),
+  lambda = 0
+)
+
+modelo_ar2
+
+# Significancia de los coeficientes
+lmtest::coeftest(modelo_ar2)
+```
+
+```{r ajuste-sarima-arma11}
+# Modelo 3: ARMA(1,1) y MA(1) estacional
+#SARIMA(1,1,1)(0,1,1)₁₂
+modelo_arma11 <- forecast::Arima(
+  ISE,
+  order = c(1, 1, 1),
+  seasonal = list(
+    order = c(0, 1, 1),
+    period = 12
+  ),
+  lambda = 0
+)
+
+modelo_arma11
+
+# Significancia de los coeficientes
+lmtest::coeftest(modelo_arma11)
+```
+
+##5. Análisis de residuales
+
+```{r seleccion-residuales-ise, fig.width=10, fig.height=5}
+# Seleccionamos el modelo que queremos analizar (modelo_arma11, modelo_ma2, modelo_ar2)
+modelo <- modelo_ma2
+
+# Extraer residuos
+residuales <- modelo$residuals
+
+# Gráfico temporal
+plot(residuales,
+     main = "Residuos del modelo SARIMA",
+     xlab = "Año",
+     ylab = "Residuos")
+```
+
+```{r acf-pacf-residuales-ise, fig.width=12, fig.height=5}
+par(mfrow = c(1, 2))
+
+acf(residuales,
+    lag.max = 24,
+    main = "ACF de los residuos")
+
+pacf(residuales,
+     lag.max = 24,
+     main = "PACF de los residuos")
+
+par(mfrow = c(1, 1))
+```
+
+```{r ljung-box-ise}
+#No correlación global, los g.l siempre son 3
+Box.test(
+  residuales,
+  lag = floor(length(residuales)/4),
+  type = "Ljung-Box",
+  fitdf = 3
+)
+```
+
+```{r jarque-bera-ise}
+#Normalidad
+tseries::jarque.bera.test(residuales)
+```
+
+```{r calculo-cusum-ise}
+res <- residuales
+
+N <- length(res)
+
+# CUSUM
+cum <- cumsum(res) / sd(res)
+
+# CUSUM de cuadrados
+cumq <- cumsum(res^2) / sum(res^2)
+
+# Constantes utilizadas por el profesor
+Af <- 0.948
+co <- 0.14422
+
+# Límites CUSUM
+LS <- Af*sqrt(N) + 2*Af*(1:N)/sqrt(N)
+LI <- -LS
+
+# Límites CUSUMSQ
+LQS <- co + (1:N)/N
+LQI <- -co + (1:N)/N
+
+```
+
+```{r graficos-cusum-ise, fig.width=10, fig.height=8}
+par(mfrow = c(2, 1))
+
+# Gráfico CUSUM
+plot(cum,
+     type = "l",
+     ylim = range(c(cum, LI, LS)),
+     xlab = "t",
+     ylab = "",
+     main = "CUSUM")
+
+lines(LS, type = "S", col = "red")
+lines(LI, type = "S", col = "red")
+
+# Gráfico CUSUMSQ
+plot(cumq,
+     type = "l",
+     ylim = range(c(cumq, LQI, LQS)),
+     xlab = "t",
+     ylab = "",
+     main = "CUSUMSQ")
+
+lines(LQS, type = "S", col = "red")
+lines(LQI, type = "S", col = "red")
+
+par(mfrow = c(1, 1))
+```
+
+##6. Outliers
+
+```{r deteccion-outliers-ise}
+install.packages("tsoutliers")
+library(tsoutliers)
+
+# Modelo SARIMA preliminar
+modelo <- modelo_ar2
+
+# Extraer los residuos
+resi <- residuals(modelo)
+
+# Obtener los polinomios del modelo
+coef <- coefs2poly(modelo)
+
+# Detectar posibles valores atípicos
+outliers <- locate.outliers(resi, coef)
+
+# Mostrar los resultados
+outliers
+```
+
+```{r variables-intervencion-ise}
+# Número de observaciones de la serie original
+n <- length(ISE)
+
+# Construir las variables de intervención
+xreg <- outliers.effects(outliers, n)
+
+# Ver las variables generadas
+xreg
+
+# Comprobar sus dimensiones
+dim(xreg)
+```
+
+##7. Sarima con outliers #Acá el MA(2) dejó de ser significativo, mientras el AR(2) lo siguió siendo. Además de mejor AIC, BIC #Lo mismo pasa con el ARMA(1,1)
+
+```{r ajuste-sarima-con-outliers}
+# Reajustar el SARIMA incluyendo los outliers detectados
+
+analisis <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(order = c(0, 1, 1), period = 12),
+  include.mean = FALSE,
+  lambda = 0,
+  xreg = xreg
+)
+
+# Resultados del modelo
+analisis
+
+# Significancia de los coeficientes
+lmtest::coeftest(analisis)
+```
+
+```{r segunda-deteccion-outliers}
+# Residuos del SARIMA con intervenciones
+resi_analisis <- residuals(analisis)
+
+# Polinomios del modelo reajustado
+coef_analisis <- tsoutliers::coefs2poly(analisis)
+
+# Detectar posibles outliers adicionales
+outliers_analisis <- tsoutliers::locate.outliers(
+  resi_analisis,
+  coef_analisis
+)
+
+# Mostrar los resultados
+outliers_analisis
+```
+
+```{r reajuste-segunda-intervencion}
+# Construir la variable del nuevo outlier
+#DISMINUYÓ EL BIC Y LA NUEVA INTERVENCIÓN FUE SIGNIFICATIVA!!
+xreg_nueva <- outliers.effects(
+  outliers_analisis,
+  length(ISE)
+)
+
+# Incorporarla a las intervenciones anteriores
+xreg2 <- cbind(xreg, xreg_nueva)
+
+# Reajustar el SARIMA con todas las intervenciones
+analisis2 <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(order = c(0, 1, 1), period = 12),
+  include.mean = FALSE,
+  lambda = 0,
+  xreg = xreg2
+)
+
+# Resultados
+analisis2
+
+# Significancia de los coeficientes
+lmtest::coeftest(analisis2)
+```
+
+```{r tercera-deteccion-outliers}
+# Residuos del modelo con 10 intervenciones
+resi_analisis2 <- residuals(analisis2)
+
+# Polinomios del SARIMA reajustado
+coef_analisis2 <- tsoutliers::coefs2poly(analisis2)
+
+# Buscar nuevos valores atípicos
+outliers_analisis2 <- tsoutliers::locate.outliers(
+  resi_analisis2,
+  coef_analisis2
+)
+
+# Mostrar resultados
+outliers_analisis2
+```
+
+```{r tercera-iteracion-outliers}
+# Construir las variables de los nuevos outliers
+#DISMINUYÓ EL BIC Y LA NUEVA INTERVENCIÓN FUE SIGNIFICATIVA!!
+xreg_nueva2 <- tsoutliers::outliers.effects(
+  outliers_analisis2,
+  length(ISE)
+)
+
+# Incorporar las nuevas variables
+xreg3 <- cbind(xreg2, xreg_nueva2)
+
+# Reajustar el SARIMA con 12 intervenciones
+analisis3 <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(order = c(0, 1, 1), period = 12),
+  include.mean = FALSE,
+  lambda = 0,
+  xreg = xreg3
+)
+
+# Resultados del modelo
+analisis3
+
+# Significancia de los coeficientes
+lmtest::coeftest(analisis3)
+```
+
+```{r cuarta-deteccion-outliers}
+# Residuos del modelo con 12 intervenciones
+resi_analisis3 <- residuals(analisis3)
+
+# Polinomios del modelo
+coef_analisis3 <- tsoutliers::coefs2poly(analisis3)
+
+# Buscar nuevos valores atípicos
+outliers_analisis3 <- tsoutliers::locate.outliers(
+  resi_analisis3,
+  coef_analisis3
+)
+
+# Mostrar resultados
+outliers_analisis3
+```
+
+```{r cuarta-iteracion-outliers}
+# Construir la variable del nuevo outlier LS190
+#DISMINUYÓ EL BIC Y LA NUEVA INTERVENCIÓN FUE SIGNIFICATIVA!!
+xreg_nueva3 <- tsoutliers::outliers.effects(
+  outliers_analisis3,
+  length(ISE)
+)
+
+# Añadirla a las 12 intervenciones anteriores
+xreg4 <- cbind(xreg3, xreg_nueva3)
+
+# Reajustar el SARIMA con 13 intervenciones
+analisis4 <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(order = c(0, 1, 1), period = 12),
+  include.mean = FALSE,
+  lambda = 0,
+  xreg = xreg4
+)
+
+# Resultados y significancia
+analisis4
+lmtest::coeftest(analisis4)
+```
+
+```{r quinta-deteccion-outliers}
+# Residuos del modelo con 13 intervenciones
+resi_analisis4 <- residuals(analisis4)
+
+# Polinomios del SARIMA reajustado
+coef_analisis4 <- tsoutliers::coefs2poly(analisis4)
+
+# Buscar nuevos valores atípicos
+outliers_analisis4 <- tsoutliers::locate.outliers(
+  resi_analisis4,
+  coef_analisis4
+)
+
+# Mostrar resultados
+outliers_analisis4
+```
+
+```{r quinta-iteracion-outliers}
+# Construir la variable del nuevo outlier AO139
+#DISMINUYÓ EL BIC Y LA NUEVA INTERVENCIÓN FUE SIGNIFICATIVA!!
+xreg_nueva4 <- tsoutliers::outliers.effects(
+  outliers_analisis4,
+  length(ISE)
+)
+
+# Añadir AO139 a las 13 intervenciones anteriores
+xreg5 <- cbind(xreg4, xreg_nueva4)
+
+# Reajustar el SARIMA con 14 intervenciones
+analisis5 <- forecast::Arima(
+  ISE,
+  order = c(2, 1, 0),
+  seasonal = list(order = c(0, 1, 1), period = 12),
+  include.mean = FALSE,
+  lambda = 0,
+  xreg = xreg5
+)
+
+# Mostrar el ajuste y la significancia de los coeficientes
+analisis5
+lmtest::coeftest(analisis5)
+```
+
+```{r sexta-deteccion-outliers}
+# Residuos del modelo con 14 intervenciones
+#Por fin
+resi_analisis5 <- residuals(analisis5)
+
+# Polinomios del SARIMA reajustado
+coef_analisis5 <- tsoutliers::coefs2poly(analisis5)
+
+# Buscar nuevos valores atípicos
+outliers_analisis5 <- tsoutliers::locate.outliers(
+  resi_analisis5,
+  coef_analisis5
+)
+
+# Mostrar resultados
+outliers_analisis5
+```
+
+#8. Análisis de residuos con las intervenciones
+
+```{r graficos-residuales-analisis5}
+residuales <- residuals(analisis5)
+res <- residuales[!is.na(residuales)]
+
+plot(residuales, main = "Residuales del SARIMA con intervenciones")
+acf(res, lag.max = 24, main = "ACF de los residuales")
+pacf(res, lag.max = 24, main = "PACF de los residuales")
+```
+
+```{r ljung-box-analisis5}
+Box.test(
+  res,
+  lag = floor(length(res) / 4),
+  type = "Ljung-Box",
+  fitdf = 3
+)
+```
+
+```{r jarque-bera-analisis5}
+tseries::jarque.bera.test(res)
+```
+
+```{r cusum-analisis5, fig.width=9, fig.height=4, fig.show='asis'}
+N <- length(res)
+periodos <- seq_len(N)
+
+cum <- cumsum(res) / sd(res)
+cumq <- cumsum(res^2) / sum(res^2)
+
+# Límites del ejemplo del profesor
+Af <- 0.948
+co <- 0.14422
+LS <- Af * sqrt(N) + 2 * Af * periodos / sqrt(N)
+LI <- -LS
+LQS <- periodos / N + co
+LQI <- periodos / N - co
+
+par_anterior <- par(mfrow = c(1, 1), mar = c(4.2, 4.5, 3, 1.2))
+
+plot(periodos, cum, type = "n", ylim = range(cum, LI, LS),
+     main = "CUSUM de los residuos",
+     xlab = "Observación mensual", ylab = "CUSUM", bty = "l")
+grid(col = "grey90", lty = 1)
+abline(h = 0, col = "grey60")
+lines(periodos, LS, type = "S", col = "#B33A3A", lty = 2, lwd = 1.5)
+lines(periodos, LI, type = "S", col = "#B33A3A", lty = 2, lwd = 1.5)
+lines(periodos, cum, col = "#165D89", lwd = 2)
+
+plot(periodos, cumq, type = "n", ylim = range(cumq, LQI, LQS),
+     main = "CUSUMSQ de los residuos",
+     xlab = "Observación mensual", ylab = "CUSUMSQ", bty = "l")
+grid(col = "grey90", lty = 1)
+lines(periodos, periodos / N, col = "grey60")
+lines(periodos, LQS, type = "S", col = "#B33A3A", lty = 2, lwd = 1.5)
+lines(periodos, LQI, type = "S", col = "#B33A3A", lty = 2, lwd = 1.5)
+lines(periodos, cumq, col = "#165D89", lwd = 2)
+
+par(par_anterior)
+```
+
+##9. Pronóstico
+
+```{r pronostico-ise-con-outliers, fig.width=9, fig.height=4.5}
+pasos_adel <- 12
+delta <- 0.7
+
+# Crear las regresoras futuras en el mismo orden que en xreg5
+regresoras <- matrix(
+  0,
+  nrow = pasos_adel,
+  ncol = ncol(xreg5),
+  dimnames = list(NULL, colnames(xreg5))
+)
+
+# Los cambios de nivel permanecen activos
+cols_ls <- grepl("^LS", colnames(xreg5))
+regresoras[, cols_ls] <- 1
+
+# Los cambios temporales siguen decayendo
+cols_tc <- grepl("^TC", colnames(xreg5))
+regresoras[, cols_tc] <- outer(
+  delta^seq_len(pasos_adel),
+  xreg5[nrow(xreg5), cols_tc]
+)
+
+# Los outliers aditivos quedan en cero
+pronostico_out <- forecast::forecast(
+  object = analisis5,
+  xreg = regresoras,
+  h = pasos_adel,
+  level = c(80, 95)
+)
+
+pronostico_out
+plot(pronostico_out, main = "Pronóstico del ISE a 12 meses",
+     xlab = "Año", ylab = "ISE")
+```
