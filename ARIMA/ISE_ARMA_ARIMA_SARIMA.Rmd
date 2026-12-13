@@ -1,675 +1,467 @@
 ---
-title: "Modelos ARMA, ARIMA y SARIMA — Indicador de Seguimiento a la Economía (ISE)"
+title: "ARMA, ARIMA y SARIMA para el ISE"
 author: "Carlos Araújo / Julián Mesa"
-output:
-  html_document:
-    theme: flatly
-    toc: true
-    toc_float: true
-    toc_depth: 3
-    code_folding: show
+output: html_document
 ---
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
-                      fig.width = 10, fig.height = 6, fig.align = "center", comment = "")
+                      fig.width = 10, fig.height = 5, fig.align = "center", comment = "")
 ```
 
-Modelos ARMA, ARIMA y SARIMA para el ISE de Colombia (capítulos 4 a 7). La serie de trabajo es `diff(log(ISE))`, de enero de 2005 a junio de 2026.
+El ISE es mensual (2005-2026). La serie tiene tendencia y estacionalidad anual, así que se trabaja en logaritmos y se diferencia una vez. La validación usa la partición del cuaderno de redes: prueba desde marzo de 2022 y error a 6 meses en niveles.
 
-## 0. PAQUETES Y DATOS
+## Datos
 
-```{r chunk01}
-paquetes <- c("readxl", "tidyverse", "lubridate", "forecast", "lmtest",
-              "tseries", "urca", "uroot")
-# uroot: lo necesita forecast::nsdiffs para la prueba CH.
-# urca: ur.df permite elegir los rezagos de la ADF por BIC y los términos determinísticos.
-paquetes_nuevos <- paquetes[!(paquetes %in% installed.packages()[, "Package"])]
-if (length(paquetes_nuevos) > 0) install.packages(paquetes_nuevos, dependencies = TRUE)
-invisible(lapply(paquetes, library, character.only = TRUE))
-# TSA reemplaza acf() por una versión que quita el rezago 0; por eso todas las ACF
-# se llaman como stats::acf.
-for (p in c("TSA", "astsa")) suppressWarnings(suppressPackageStartupMessages(
-  require(p, character.only = TRUE, quietly = TRUE)))
+```{r}
+library(readxl)
+library(forecast)
+library(tseries)
+library(urca)
+library(uroot)
+library(lmtest)
 
-# Carga y limpieza
-ruta_archivo <- "ISE2005_2026.xlsx"
-if (!file.exists(ruta_archivo)) {
-  ruta_archivo <- "~/Documents/Github/Series-de-tiempo-2026-2/Bases_de_datos/ISE2005_2026.xlsx"
-}
-if (!file.exists(ruta_archivo)) stop("No se encontró ISE2005_2026.xlsx")
+ruta <- "../Bases_de_datos/ISE2005_2026.xlsx"
+if (!file.exists(ruta)) ruta <- "Bases_de_datos/ISE2005_2026.xlsx"
+datos <- read_excel(ruta)
 
-df_raw <- read_excel(ruta_archivo)
-df_ise <- df_raw %>%
-  rename(Fecha_raw = 1, Iset = 2) %>%
-  mutate(
-    Iset  = as.numeric(gsub(",", ".", as.character(Iset))),
-    Fecha = as.Date(parse_date_time(Fecha_raw, orders = c("dmy", "ymd", "mdy")))
-  ) %>%
-  filter(!is.na(Fecha), !is.na(Iset)) %>%
-  arrange(Fecha)
+ISE <- ts(datos$Iset, start = c(2005, 1), frequency = 12)
+logISE <- log(ISE)
+dlogISE <- diff(logISE)
 
-fecha_inicio <- c(year(min(df_ise$Fecha)), month(min(df_ise$Fecha)))
-ise_ts       <- ts(df_ise$Iset, start = fecha_inicio, frequency = 12)
-ise_log_ts   <- log(ise_ts)
-ise_growth   <- diff(log(ise_ts), differences = 1)   # serie de trabajo
-
-# 0 = logaritmo; NULL = serie sin transformar (usar_log <- FALSE antes de source()).
-lambda_trabajo <- if (exists("usar_log") && !usar_log) NULL else 0
-serie_trab <- if (is.null(lambda_trabajo)) ise_ts else BoxCox(ise_ts, lambda_trabajo)
-serie_dif  <- diff(serie_trab)
-etq <- if (is.null(lambda_trabajo)) "ISE" else "log(ISE)"
-cat("Transformación de trabajo:", etq, "\n")
-
-cat("Observaciones:", length(ise_ts), "| desde", paste(start(ise_ts), collapse = "-"),
-    "hasta", paste(end(ise_ts), collapse = "-"), "\n")
+cat("Observaciones:", length(ISE), "|", paste(start(ISE), collapse = "-"),
+    "a", paste(end(ISE), collapse = "-"), "\n")
 ```
 
-### Funciones auxiliares (se usan en los tres bloques)
+## Serie
 
-```{r chunk02}
-# Rezagos cuya ACF o PACF muestral sale de la banda ±1.96/sqrt(n) de ruido blanco.
-rezagos_significativos <- function(x, lag.max = 48, tipo = c("acf", "pacf")) {
-  tipo <- match.arg(tipo)
-  v <- if (tipo == "acf") stats::acf(x, lag.max = lag.max, plot = FALSE)$acf[-1]
-       else as.numeric(stats::pacf(x, lag.max = lag.max, plot = FALSE)$acf)
-  banda <- 1.96 / sqrt(length(x))
-  data.frame(rezago = which(abs(v) > banda), valor = round(v[abs(v) > banda], 3))
+```{r}
+plot(ISE, main = "ISE", ylab = "Índice")
+plot(logISE, main = "log(ISE)", ylab = "log(Índice)")
+```
+
+```{r}
+par(mfrow = c(1, 2))
+acf(dlogISE, 48, main = "ACF de diff(log(ISE))")
+pacf(dlogISE, 48, main = "PACF de diff(log(ISE))")
+par(mfrow = c(1, 1))
+```
+
+La ACF muestra correlación en los primeros rezagos y picos fuertes en 12 y 24; la PACF también. Hay una parte regular y otra estacional.
+
+## Raíz unitaria
+
+La ADF con 6 rezagos rechaza la raíz unitaria en `log(ISE)`, pero con 12 (BIC) no la rechaza; la KPSS rechaza estacionariedad. En la primera diferencia las dos pruebas coinciden: `d = 1`.
+
+```{r}
+adf.test(logISE)
+summary(ur.df(logISE, type = "trend", lags = 24, selectlags = "BIC"))
+kpss.test(logISE, null = "Trend")
+ndiffs(logISE)
+
+adf.test(dlogISE)
+kpss.test(dlogISE, null = "Level")
+```
+
+La diferencia estacional no es concluyente con `nsdiffs` (seas = 1; OCSB y CH = 0). El AR(12) con los rezagos 1, 2 y 12 deja sus raíces pegadas al círculo unitario, así que se usa `D = 1`.
+
+```{r}
+c(nsdiffs(logISE, test = "seas"), nsdiffs(logISE, test = "ocsb"), nsdiffs(logISE, test = "ch"))
+
+fijos_ar12 <- rep(0, 12)
+fijos_ar12[c(1, 2, 12)] <- NA
+ar12 <- Arima(dlogISE, order = c(12, 0, 0), include.mean = TRUE,
+              fixed = c(fijos_ar12, NA), method = "CSS-ML")
+print(coeftest(ar12))
+round(sort(Mod(polyroot(c(1, -coef(ar12)[1:12])))), 4)
+```
+
+Con la muestra completa, `(1 - B^12)log(ISE)` parece estacionaria; sin COVID, no. Por eso se mantiene `d = 1` y la variante `d = 0` se compara en la validación.
+
+```{r}
+d12 <- diff(logISE, 12)
+dd12 <- diff(d12)
+
+adf.test(d12)
+kpss.test(d12)
+adf.test(window(d12, end = c(2019, 12)))
+kpss.test(window(d12, end = c(2019, 12)))
+
+adf.test(dd12)
+kpss.test(dd12)
+c(ndiffs(dd12), nsdiffs(dd12))
+```
+
+## Modelos ARMA
+
+Se estiman todos los ARMA(p,q) con p, q ≤ 3 sobre `diff(log(ISE))`. Se elige el de menor AICc entre los que tienen coeficientes significativos, son causales, invertibles y pasan Ljung-Box; si ninguno pasa, se usa el menor AICc.
+
+```{r}
+n_coef <- function(m) sum(grepl("^(ar|ma|sar|sma)", colnames(m$var.coef)))
+mod_min <- function(p) if (length(p) > 1) min(Mod(polyroot(p))) else Inf
+
+resumen <- function(m, nombre) {
+  k <- n_coef(m)
+  ct <- coeftest(m)
+  arma <- ct[grepl("^(ar|ma|sar|sma)", rownames(ct)), , drop = FALSE]
+  cf <- coef(m)
+  data.frame(
+    Modelo = nombre,
+    k = k,
+    AICc = round(m$aicc, 2),
+    BIC = round(m$bic, 2),
+    max_p = round(max(arma[, 4]), 4),
+    todos_signif = all(arma[, 4] < 0.05),
+    causal = mod_min(c(1, -cf[grepl("^ar", names(cf))])) > 1.001 &&
+             mod_min(c(1, -cf[grepl("^sar", names(cf))])) > 1.001,
+    invertible = mod_min(c(1, cf[grepl("^ma", names(cf))])) > 1.001 &&
+                 mod_min(c(1, cf[grepl("^sma", names(cf))])) > 1.001,
+    LB24 = round(Box.test(residuals(m), 24, "Ljung-Box", fitdf = k)$p.value, 4),
+    LB36 = round(Box.test(residuals(m), 36, "Ljung-Box", fitdf = k)$p.value, 4)
+  )
 }
 
-# Número de coeficientes ARMA estimados (sin media/deriva ni xreg), para fitdf.
-n_coef_arma <- function(modelo) {
-  sum(grepl("^(ar|ma|sar|sma)", colnames(modelo$var.coef)))
-}
-
-# Resume un modelo estimado: k, AIC/AICc/BIC, p-valores de los coeficientes,
-# causalidad, invertibilidad y Ljung-Box.
-resumen_modelo <- function(modelo, nombre, lags_lb = c(12, 24, 36)) {
-  ct <- coeftest(modelo)
-  k  <- n_coef_arma(modelo)
-  lb <- sapply(lags_lb, function(L)
-    Box.test(residuals(modelo), lag = L, type = "Ljung-Box", fitdf = k)$p.value)
-  coefs_arma <- ct[grepl("^(ar|ma|sar|sma)", rownames(ct)), , drop = FALSE]
-  max_p <- if (nrow(coefs_arma) > 0) max(coefs_arma[, 4]) else NA
-  cf <- coef(modelo)
-  mod_min <- function(pol) if (length(pol) > 1 && any(pol[-1] != 0)) min(Mod(polyroot(pol))) else Inf
-  min_ar <- min(mod_min(c(1, -cf[grepl("^ar", names(cf))])), mod_min(c(1, -cf[grepl("^sar", names(cf))])))
-  min_ma <- min(mod_min(c(1,  cf[grepl("^ma", names(cf))])), mod_min(c(1,  cf[grepl("^sma", names(cf))])))
-  data.frame(Modelo = nombre, k = k,
-             AIC = round(modelo$aic, 2), AICc = round(modelo$aicc, 2),
-             BIC = round(modelo$bic, 2),
-             max_p_coef = round(max_p, 4),
-             todos_signif = all(coefs_arma[, 4] < 0.05),
-             causal = min_ar > 1.001, invertible = min_ma > 1.001,
-             setNames(as.list(round(lb, 4)), paste0("LB", lags_lb, "_p")),
-             check.names = FALSE)
-}
-
-# Candidatos causales, invertibles y con coeficientes significativos que pasan
-# Ljung-Box (24 y 36); se elige el de menor AICc.
-elegir_modelo <- function(tabla) {
-  ok  <- subset(tabla, todos_signif & causal & invertible)
-  pasa <- subset(ok, LB24_p > 0.05 & LB36_p > 0.05)
-  if (nrow(pasa) == 0) {
-    cat(">>> NINGÚN candidato con coeficientes significativos pasa Ljung-Box.",
-        "Se elige el menor AICc pero el modelo NO es adecuado.\n")
-    pasa <- ok
+elegir <- function(tabla) {
+  ok <- subset(tabla, todos_signif & causal & invertible & LB24 > 0.05 & LB36 > 0.05)
+  if (nrow(ok) == 0) {
+    cat("Ningún candidato pasa Ljung-Box; se usa el menor AICc.\n")
+    ok <- subset(tabla, todos_signif & causal & invertible)
   }
-  pasa$Modelo[which.min(pasa$AICc)]
+  ok$Modelo[which.min(ok$AICc)]
 }
 
-# phi(z) = 1 - phi1 z - ... se pasa c(1, -phi); theta(z) = 1 + theta1 z + ... c(1, theta).
-graficar_raices <- function(lista_raices, titulo) {
-  todas <- unlist(lista_raices)
-  lim <- max(1.3, max(Mod(todas)) * 1.1)
-  plot(NA, xlim = c(-lim, lim), ylim = c(-lim, lim), asp = 1,
-       xlab = "Parte real", ylab = "Parte imaginaria", main = titulo)
-  symbols(0, 0, circles = 1, inches = FALSE, add = TRUE, fg = "gray40", lwd = 2)
-  abline(h = 0, v = 0, lty = 3, col = "gray70")
-  cols <- c("red", "blue", "darkgreen", "purple")
-  for (i in seq_along(lista_raices)) {
-    points(Re(lista_raices[[i]]), Im(lista_raices[[i]]), pch = 19 + i - 1, col = cols[i], cex = 1.3)
-  }
-  legend("topright", legend = names(lista_raices), col = cols[seq_along(lista_raices)],
-         pch = 19 + seq_along(lista_raices) - 1, bty = "n")
-}
-
-# Series, ACF, PACF, Ljung-Box, Jarque-Bera y atípicos de los residuales.
-diagnostico_residuales <- function(modelo, titulo, lags_lb = c(12, 24, 36)) {
-  res <- residuals(modelo)
-  k   <- n_coef_arma(modelo)
-  par(mfrow = c(2, 2), mar = c(3, 4, 3, 2))
-  plot(res, main = paste("Residuales -", titulo), ylab = ""); abline(h = 0, lty = 2)
-  abline(h = c(-3, 3) * sd(res), lty = 3, col = "red")
-  stats::acf(as.numeric(res), lag.max = 48, main = "ACF residuales")
-  stats::pacf(as.numeric(res), lag.max = 48, main = "PACF residuales")
-  qqnorm(res, main = "QQ normal"); qqline(res, col = "red")
-  par(mfrow = c(1, 1))
-  cat("\n--- Diagnóstico de residuales:", titulo, "---\n")
-  for (L in lags_lb) {
-    bt <- Box.test(res, lag = L, type = "Ljung-Box", fitdf = k)
-    cat(sprintf("Ljung-Box  lag=%2d  gl=%2d  Q=%7.2f  p=%.4f\n", L, L - k, bt$statistic, bt$p.value))
-  }
-  bt2 <- Box.test(res^2, lag = 24, type = "Ljung-Box", fitdf = k)
-  cat(sprintf("Ljung-Box residuales^2 (lag 24): p=%.4f\n", bt2$p.value))
-  print(jarque.bera.test(res))
-  atip <- which(abs(res) > 3 * sd(res))
-  if (length(atip) > 0) {
-    cat("Residuales a más de 3 desviaciones estándar:\n")
-    print(data.frame(fecha = format(as.Date(zoo::as.yearmon(time(res)[atip]))),
-                     residual = round(as.numeric(res[atip]), 4)))
-  }
-  invisible(res)
-}
-
-# Fija en 0 el coeficiente ARMA de mayor p-valor y reestima hasta que todos sean
-# significativos (equivale a fixed = c(NA, 0, ...)).
-depurar <- function(y, order, seasonal = c(0, 0, 0), include.mean = FALSE,
-                    include.drift = FALSE, lambda = NULL, xreg = NULL, alfa = 0.05) {
+depurar <- function(y, order) {
   fijos <- NULL
   repeat {
-    m <- forecast::Arima(y, order = order, seasonal = seasonal, include.mean = include.mean,
-                         include.drift = include.drift, lambda = lambda, xreg = xreg,
-                         fixed = fijos, method = "CSS-ML")
+    m <- Arima(y, order = order, include.mean = TRUE, fixed = fijos, method = "CSS-ML")
     ct <- coeftest(m)
     arma <- ct[grepl("^(ar|ma|sar|sma)", rownames(ct)), , drop = FALSE]
-    if (nrow(arma) == 0 || all(arma[, 4] < alfa)) { m$fijos <- fijos; return(m) }
-    if (is.null(fijos)) fijos <- setNames(rep(NA_real_, length(coef(m))), names(coef(m)))
+    if (nrow(arma) == 0 || all(arma[, 4] < 0.05)) {
+      m$fijos <- fijos
+      return(m)
+    }
+    if (is.null(fijos)) {
+      fijos <- rep(NA_real_, length(coef(m)))
+      names(fijos) <- names(coef(m))
+    }
     fijos[rownames(arma)[which.max(arma[, 4])]] <- 0
   }
 }
-nombre_fijos <- function(m) {
-  if (is.null(m$fijos)) return("")
-  paste0(" ", paste(names(m$fijos)[which(m$fijos == 0)], collapse = ","), "=0")
-}
-
-# CUSUM (media) y CUSUMSQ (varianza) con bandas al 95 %. El cuantil de CUSUMSQ
-# se obtiene por simulación de 5000 réplicas de ruido normal.
-cusum_cusumsq <- function(res, titulo) {
-  res  <- as.numeric(res); N <- length(res)
-  cum  <- cumsum(res) / sd(res)
-  cumq <- cumsum(res^2) / sum(res^2)
-  Af   <- 0.948                                     # cuantil 95 % para CUSUM
-  set.seed(123)
-  co <- quantile(replicate(5000, { e <- rnorm(N); max(abs(cumsum(e^2) / sum(e^2) - (1:N) / N)) }), 0.95)
-  LS <- Af * sqrt(N) + 2 * Af * (1:N) / sqrt(N); LI <- -LS
-  LQS <- co + (1:N) / N; LQI <- -co + (1:N) / N
-  par(mfrow = c(1, 2))
-  plot(cum, type = "l", ylim = c(min(LI), max(LS)), xlab = "t", ylab = "", main = paste("CUSUM -", titulo))
-  lines(LS, type = "S", col = "red"); lines(LI, type = "S", col = "red")
-  plot(cumq, type = "l", xlab = "t", ylab = "", main = paste("CUSUMSQ -", titulo))
-  lines(LQS, type = "S", col = "red"); lines(LQI, type = "S", col = "red")
-  par(mfrow = c(1, 1))
-  cat(sprintf("CUSUM fuera de bandas: %s | CUSUMSQ fuera de bandas: %s (c0 simulado = %.4f)\n",
-              any(cum > LS | cum < LI), any(cumq > LQS | cumq < LQI), co))
-}
 ```
 
-## 0.1 ¿Está sustentado el logaritmo? (estabilización de la varianza)
+```{r}
+modelos <- list()
+tabla <- NULL
 
-```{r chunk03}
-# BoxCox.lambda(method = "loglik") ajusta una tendencia lineal y da 1; el ISE
-# tiene tendencia curva, así que se revisa con tres evidencias directas.
-anio  <- floor(time(ise_ts))
-compl <- tapply(ise_ts, anio, length) == 12
-media_anual <- tapply(ise_ts, anio, mean)[compl]
-de_anual    <- tapply(ise_ts, anio, sd)[compl]
-rango_anual <- tapply(ise_ts, anio, function(x) diff(range(x)))[compl]
-sin_covid   <- !(names(media_anual) %in% c("2020", "2021"))
-print(round(cbind(media = media_anual, de = de_anual, rango = rango_anual,
-                  cv = de_anual / media_anual), 3))
-# (a) Rango-media: si el rango crece con el nivel, conviene transformar.
-plot(media_anual, rango_anual, pch = 19, xlab = "Media anual", ylab = "Rango anual",
-     main = "Rango-media por año (rojo: 2020-2021)", col = ifelse(sin_covid, "black", "red"))
-abline(lm(rango_anual[sin_covid] ~ media_anual[sin_covid]), lty = 2)
-cat("cor(media, desv. est.) =", round(cor(media_anual, de_anual), 3),
-    "| sin 2020-2021 =", round(cor(media_anual[sin_covid], de_anual[sin_covid]), 3), "\n")
-# (b) log(DE) = a + b log(media) => lambda = 1 - b (b = 1 -> log, b = 0 -> nada).
-b_todo <- coef(lm(log(de_anual) ~ log(media_anual)))[2]
-b_sin  <- coef(lm(log(de_anual[sin_covid]) ~ log(media_anual[sin_covid])))[2]
-cat("Pendiente b:", round(b_todo, 3), "-> lambda ~", round(1 - b_todo, 2),
-    "| sin 2020-2021: b =", round(b_sin, 3), "-> lambda ~", round(1 - b_sin, 2), "\n")
-# (c) Perfil de verosimilitud Box-Cox con tendencia polinómica + mes.
-t_num <- as.numeric(time(ise_ts)); mes_f <- factor(cycle(ise_ts)); y_num <- as.numeric(ise_ts)
-pre20 <- t_num < 2020
-tabla_bc <- NULL
-for (g in 1:3) for (muestra in c("completa", "hasta 2019")) {
-  idx <- if (muestra == "completa") rep(TRUE, length(y_num)) else pre20
-  bc <- MASS::boxcox(y_num[idx] ~ poly(t_num[idx], g) + mes_f[idx], lambda = seq(-2, 3, 0.01), plotit = FALSE)
-  ic <- range(bc$x[bc$y > max(bc$y) - qchisq(0.95, 1) / 2])
-  tabla_bc <- rbind(tabla_bc, data.frame(tendencia = paste("grado", g), muestra,
-                    lambda = bc$x[which.max(bc$y)], IC95_inf = ic[1], IC95_sup = ic[2]))
-}
-print(tabla_bc, row.names = FALSE)
-cat("BoxCox.lambda(loglik) =", BoxCox.lambda(ise_ts, method = "loglik", lower = -1, upper = 3),
-    "| Guerrero =", round(BoxCox.lambda(ise_ts, method = "guerrero", lower = -1, upper = 3), 3), "\n")
-```
-
-# BLOQUE 1. PROCESOS ARMA (capítulos 4, 5 y 6)
-
-## 1.1 ¿Cuántas diferencias? Pruebas de raíz unitaria (sec. 7.2) y ACF
-
-```{r chunk04}
-# ADF: H0 = raíz unitaria. KPSS: H0 = estacionariedad. Las dos tienen H0 opuestas.
-cat(paste0("\n========== 1.1 Pruebas sobre ", etq, " ==========\n"))
-print(adf.test(serie_trab))                       # tseries: rezagos fijos = 6
-adf_trab <- ur.df(serie_trab, type = "trend", lags = 24, selectlags = "BIC")
-print(summary(adf_trab)@teststat); print(adf_trab@cval)
-cat("Rezagos elegidos por BIC en ur.df:", sum(grepl("z.diff.lag", rownames(adf_trab@testreg$coefficients))),
-    "(máximo permitido:", adf_trab@lags, ")\n")
-print(kpss.test(serie_trab, null = "Trend"))
-cat("ndiffs (ADF, KPSS, PP):", ndiffs(serie_trab, test = "adf"),
-    ndiffs(serie_trab, test = "kpss"), ndiffs(serie_trab, test = "pp"), "\n")
-
-cat(paste0("\n========== 1.1 Pruebas sobre diff ", etq, " ==========\n"))
-print(adf.test(serie_dif))
-adf_dif <- ur.df(serie_dif, type = "drift", lags = 24, selectlags = "BIC")
-print(summary(adf_dif)@teststat); print(adf_dif@cval)
-print(kpss.test(serie_dif, null = "Level"))
-
-par(mfrow = c(2, 1), mar = c(3, 4, 2, 2))
-plot(serie_dif, main = paste0("diff ", etq, ": serie de trabajo del bloque 1"), ylab = ""); abline(h = 0, lty = 2)
-stats::acf(as.numeric(serie_dif), lag.max = 48, main = paste0("ACF muestral - diff ", etq, ""))
-par(mfrow = c(1, 1))
-# El vector $acf empieza en el rezago 0: las posiciones 13, 25, 37 y 49 son los rezagos 12, 24, 36 y 48.
-acf_estacional <- stats::acf(serie_dif, lag.max = 48, plot = FALSE)$acf[c(13, 25, 37, 49)]
-cat(paste0("ACF de diff ", etq, " en rezagos 12, 24, 36, 48:"), round(acf_estacional, 3), "\n")
-```
-
-## 1.2 Media muestral, ACF y PACF muestrales (cap. 5.1 y 5.2): identificación de p y q
-
-```{r chunk05}
-n_g <- length(serie_dif)
-media_g <- mean(serie_dif)
-# Var(xbar) con la ACF (Teorema 5.1).
-gam <- stats::acf(serie_dif, lag.max = 24, type = "covariance", plot = FALSE)$acf
-var_media <- (gam[1] + 2 * sum((1 - (1:24) / n_g) * gam[-1])) / n_g
-unidad <- if (is.null(lambda_trabajo)) sprintf("%.3f puntos por mes", media_g) else sprintf("%.2f %% mensual", 100 * media_g)
-cat(sprintf(paste0("\nMedia de diff ", etq, " = %.5f (%s) | IC95%%: [%.5f, %.5f]\n"),
-            media_g, unidad, media_g - 1.96 * sqrt(var_media), media_g + 1.96 * sqrt(var_media)))
-
-par(mfrow = c(2, 1), mar = c(3, 4, 2, 2))
-stats::acf(as.numeric(serie_dif), lag.max = 36, main = paste0("ACF muestral - diff ", etq, ""))
-stats::pacf(as.numeric(serie_dif), lag.max = 36, main = paste0("PACF muestral - diff ", etq, ""))
-par(mfrow = c(1, 1))
-cat("Banda ±1.96/sqrt(n) =", round(1.96 / sqrt(n_g), 3), "\n")
-cat("Rezagos significativos ACF:\n");  print(rezagos_significativos(serie_dif, 24, "acf"))
-cat("Rezagos significativos PACF:\n"); print(rezagos_significativos(serie_dif, 24, "pacf"))
-```
-
-## 1.3 Estimación por máxima verosimilitud de los candidatos (cap. 6.1-6.4)
-
-```{r chunk06}
-# ARMA(p,q) con p, q <= 3, estimados por CSS-ML; si algún coeficiente no es
-# significativo se reestima la versión depurada con fixed.
-modelos_arma <- list(); tabla_arma <- NULL
 for (p in 0:3) for (q in 0:3) {
   if (p + q == 0) next
-  nombre <- sprintf("ARMA(%d,%d)", p, q)
-  m <- tryCatch(forecast::Arima(serie_dif, order = c(p, 0, q), include.mean = TRUE, method = "CSS-ML"),
+  m <- tryCatch(Arima(dlogISE, order = c(p, 0, q), include.mean = TRUE, method = "CSS-ML"),
                 error = function(e) NULL)
   if (is.null(m) || any(is.na(diag(m$var.coef))) || any(diag(m$var.coef) <= 0)) next
-  modelos_arma[[nombre]] <- m
-  tabla_arma <- rbind(tabla_arma, resumen_modelo(m, nombre))
-  cat("\n=====", nombre, "=====\n"); print(coeftest(m))
-  md <- tryCatch(depurar(serie_dif, c(p, 0, q), include.mean = TRUE), error = function(e) NULL)
+
+  nombre <- sprintf("ARMA(%d,%d)", p, q)
+  modelos[[nombre]] <- m
+  tabla <- rbind(tabla, resumen(m, nombre))
+
+  md <- tryCatch(depurar(dlogISE, c(p, 0, q)), error = function(e) NULL)
   if (!is.null(md) && !is.null(md$fijos) && any(is.na(md$fijos[grepl("^(ar|ma)", names(md$fijos))]))) {
-    nd <- paste0(nombre, nombre_fijos(md))
-    repetido <- any(abs(tabla_arma$AICc - round(md$aicc, 2)) < 0.005 & tabla_arma$k == n_coef_arma(md))
-    if (!nd %in% names(modelos_arma) && !repetido) {   # se omiten restricciones que dan el mismo modelo
-      modelos_arma[[nd]] <- md
-      tabla_arma <- rbind(tabla_arma, resumen_modelo(md, nd))
-      cat("\n=====", nd, "(depurado) =====\n"); print(coeftest(md))
+    nd <- paste0(nombre, " ", paste(names(md$fijos)[which(md$fijos == 0)], collapse = ","), "=0")
+    repetido <- any(abs(tabla$AICc - round(md$aicc, 2)) < 0.005 & tabla$k == n_coef(md))
+    if (!nd %in% names(modelos) && !repetido) {
+      modelos[[nd]] <- md
+      tabla <- rbind(tabla, resumen(md, nd))
     }
   }
 }
 
-cat("\n========== Tabla comparativa ARMA sobre la serie diferenciada (12 de menor AICc) ==========\n")
-print(head(tabla_arma[order(tabla_arma$AICc), ], 12), row.names = FALSE)
-nombre_arma <- elegir_modelo(tabla_arma)
-modelo_arma <- modelos_arma[[nombre_arma]]
-cat("\nARMA elegido (menor AICc con coeficientes significativos):", nombre_arma, "\n")
-print(modelo_arma)
+print(head(tabla[order(tabla$AICc), ], 10), row.names = FALSE)
+nombre_arma <- elegir(tabla)
+modelo_arma <- modelos[[nombre_arma]]
+cat("\nARMA elegido:", nombre_arma, "\n")
 print(coeftest(modelo_arma))
 ```
 
-## 1.4 Conexión con la teoría para el ARMA elegido (cap. 4)
+El ARMA elegido tiene una raíz AR y dos MA; `ma1` queda fijo en 0. Las raíces quedan fuera del círculo unitario.
 
-```{r chunk07}
-phi_arma   <- coef(modelo_arma)[grepl("^ar", names(coef(modelo_arma)))]
-theta_arma <- coef(modelo_arma)[grepl("^ma", names(coef(modelo_arma)))]
-raices_ar <- polyroot(c(1, -phi_arma))      # phi(z) = 1 - phi1 z - ...
-raices_ma <- polyroot(c(1, theta_arma))     # theta(z) = 1 + theta1 z + ...
-cat("\nRaíces de phi(z):", format(raices_ar, digits = 4), "| Módulos:", round(Mod(raices_ar), 4), "\n")
-cat("Raíces de theta(z):", format(raices_ma, digits = 4), "| Módulos:", round(Mod(raices_ma), 4), "\n")
-cat("¿Causal (todas |z|>1 en phi)?", all(Mod(raices_ar) > 1),
-    "| ¿Invertible (todas |z|>1 en theta)?", all(Mod(raices_ma) > 1), "\n")
-graficar_raices(list("phi(z) AR" = raices_ar, "theta(z) MA" = raices_ma),
-                paste("Raíces -", nombre_arma, "(fuera del círculo = causal/invertible)"))
+```{r}
+cf <- coef(modelo_arma)
+raices <- c(polyroot(c(1, -cf[grepl("^ar", names(cf))])),
+            polyroot(c(1, cf[grepl("^ma", names(cf))])))
 
-# Pesos psi de X_t = sum psi_j Z_{t-j} (Teorema 4.26): psi(z) = theta(z)/phi(z).
-psi <- ARMAtoMA(ar = phi_arma, ma = theta_arma, lag.max = 24)
-cat("Pesos psi_1..psi_12:", round(psi[1:12], 4), "\n")
-plot(0:24, c(1, psi), type = "h", lwd = 2, xlab = "j", ylab = expression(psi[j]),
-     main = paste("Pesos psi de", nombre_arma)); abline(h = 0)
-
-# ACF y PACF teóricas (ARMAacf) vs muestrales.
-acf_teo  <- ARMAacf(ar = phi_arma, ma = theta_arma, lag.max = 36)[-1]
-pacf_teo <- ARMAacf(ar = phi_arma, ma = theta_arma, lag.max = 36, pacf = TRUE)
-acf_mue  <- stats::acf(serie_dif, lag.max = 36, plot = FALSE)$acf[-1]
-pacf_mue <- as.numeric(stats::pacf(serie_dif, lag.max = 36, plot = FALSE)$acf)
-par(mfrow = c(1, 2))
-plot(1:36, acf_mue, type = "h", lwd = 2, ylim = c(-1, 1), xlab = "Rezago", ylab = "ACF",
-     main = "ACF muestral (negro) vs teórica (rojo)")
-points(1:36, acf_teo, col = "red", pch = 19); abline(h = c(-1, 1) * 1.96 / sqrt(n_g), lty = 2, col = "blue")
-plot(1:36, pacf_mue, type = "h", lwd = 2, ylim = c(-1, 1), xlab = "Rezago", ylab = "PACF",
-     main = "PACF muestral (negro) vs teórica (rojo)")
-points(1:36, pacf_teo, col = "red", pch = 19); abline(h = c(-1, 1) * 1.96 / sqrt(n_g), lty = 2, col = "blue")
-par(mfrow = c(1, 1))
-cat("ACF rezago 12: muestral =", round(acf_mue[12], 3), "| teórica =", round(acf_teo[12], 4), "\n")
+plot(Re(raices), Im(raices), asp = 1, pch = 19,
+     xlim = c(-3, 3), ylim = c(-3, 3),
+     xlab = "Parte real", ylab = "Parte imaginaria", main = "Raíces del ARMA")
+symbols(0, 0, circles = 1, inches = FALSE, add = TRUE, fg = "red")
+abline(h = 0, v = 0, lty = 3, col = "gray")
+text(Re(raices), Im(raices), round(Mod(raices), 2), pos = 3, cex = 0.8)
 ```
 
-## 1.5 Diagnóstico de residuales del ARMA elegido (cap. 6.4)
+## Residuales del ARMA
 
-```{r chunk08}
-res_arma <- diagnostico_residuales(modelo_arma, nombre_arma)
-# Posiciones 13, 25 y 37 = rezagos 12, 24 y 36.
-cat("ACF de residuales en 12, 24, 36:",
-    round(stats::acf(res_arma, 36, plot = FALSE)$acf[c(13, 25, 37)], 3), "\n")
-cusum_cusumsq(res_arma, nombre_arma)
+```{r}
+cusum <- function(e, titulo) {
+  e <- as.numeric(e)
+  n <- length(e)
+  t <- 1:n
+  cum <- cumsum(e) / sd(e)
+  cumq <- cumsum(e^2) / sum(e^2)
+  LS <- 0.948 * sqrt(n) + 2 * 0.948 * t / sqrt(n)
+  LQS <- 0.14422 + t / n
+  LQI <- -0.14422 + t / n
+
+  par(mfrow = c(1, 2))
+  plot(cum, type = "l", ylim = range(cum, -LS, LS), main = paste("CUSUM -", titulo))
+  lines(LS, type = "S", col = "red"); lines(-LS, type = "S", col = "red")
+  plot(cumq, type = "l", ylim = range(cumq, LQI, LQS), main = paste("CUSUMSQ -", titulo))
+  lines(LQS, type = "S", col = "red"); lines(LQI, type = "S", col = "red")
+  par(mfrow = c(1, 1))
+}
 ```
 
-## 1.6 ¿Y si el ARMA incluye el rezago 12? Evidencia de raíz unitaria estacional
-
-```{r chunk09}
-# AR(12) con solo los rezagos 1, 2 y 12 libres (los demás en 0, con fixed).
-fijos_ar12 <- rep(0, 12); fijos_ar12[c(1, 2, 12)] <- NA
-modelo_ar12 <- forecast::Arima(serie_dif, order = c(12, 0, 0), include.mean = TRUE,
-                               fixed = c(fijos_ar12, NA), method = "CSS-ML")
-print(coeftest(modelo_ar12))
-raices_ar12 <- polyroot(c(1, -coef(modelo_ar12)[1:12]))
-cat("Módulos de las raíces del AR con rezago 12:", round(sort(Mod(raices_ar12)), 4), "\n")
-graficar_raices(list("phi(z) AR(1,2,12)" = raices_ar12),
-                "Raíces del AR con rezago 12: pegadas al círculo unitario")
+```{r}
+res_arma <- residuals(modelo_arma)
+plot(res_arma, main = "Residuales ARMA", xlab = "Año", ylab = "Residuo")
+acf(res_arma, 36, main = "ACF de residuales")
+pacf(res_arma, 36, main = "PACF de residuales")
+qqnorm(res_arma); qqline(res_arma, col = "red")
 ```
 
-# BLOQUE 2. ARIMA (secciones 7.1 a 7.3)
-
-## 2.1 ARMA(p,q) sobre diff.log(ISE) <=> ARIMA(p,1,q) sobre log(ISE)
-
-```{r chunk10}
-# Se ajusta sobre la serie original con lambda = lambda_trabajo y d = 1; la media
-# del ARMA se convierte en la deriva del ARIMA.
-orden_arma <- modelo_arma$arma[c(1, 6, 2)]               # (p, d, q)
-fijos_arima <- modelo_arma$fijos
-modelo_arima <- forecast::Arima(ise_ts, order = c(orden_arma[1], 1, orden_arma[3]),
-                                include.drift = TRUE, lambda = lambda_trabajo,
-                                fixed = unname(fijos_arima), method = "CSS-ML")
-cat("\n========== ARIMA equivalente ==========\n")
-print(modelo_arima); print(coeftest(modelo_arima))
-cat(paste0("Coeficientes ARMA sobre diff ", etq, ":"), round(coef(modelo_arma), 4), "\n")
-cat(paste0("Coeficientes ARIMA sobre ", etq, ":"), round(coef(modelo_arima), 4), "\n")
+```{r}
+k <- n_coef(modelo_arma)
+for (L in c(12, 24, 36)) print(Box.test(res_arma, L, "Ljung-Box", fitdf = k))
+print(Box.test(res_arma^2, 24, "Ljung-Box", fitdf = k))
+jarque.bera.test(res_arma)
 ```
 
-## 2.2 Comparación de candidatos ARIMA(p,1,q)
+```{r}
+cusum(res_arma, "ARMA")
+```
 
-```{r chunk11}
-tabla_arima <- NULL; modelos_arima <- list()
+Los residuales del ARMA conservan la estacionalidad: Ljung-Box rechaza y Jarque-Bera detecta el choque de 2020.
+
+## ARIMA
+
+El ARIMA equivalente se ajusta sobre `log(ISE)` con `d = 1` y deriva. Los coeficientes coinciden con los del ARMA.
+
+```{r}
+orden <- modelo_arma$arma[c(1, 6, 2)]
+modelo_arima <- Arima(ISE, order = c(orden[1], 1, orden[3]), include.drift = TRUE,
+                      lambda = 0, fixed = unname(modelo_arma$fijos), method = "CSS-ML")
+print(coeftest(modelo_arima))
+```
+
+Ningún ARIMA(p,1,q) con p, q ≤ 3 pasa Ljung-Box: el problema no es el orden regular sino la estacionalidad.
+
+```{r}
+tabla_arima <- NULL
 for (p in 0:3) for (q in 0:3) {
-  m <- tryCatch(forecast::Arima(ise_ts, order = c(p, 1, q), include.drift = TRUE,
-                                lambda = lambda_trabajo, method = "CSS-ML"), error = function(e) NULL)
+  m <- tryCatch(Arima(ISE, order = c(p, 1, q), include.drift = TRUE, lambda = 0,
+                     method = "CSS-ML"), error = function(e) NULL)
   if (is.null(m) || length(coef(m)) == 0 || any(is.na(diag(m$var.coef))) ||
-      any(diag(m$var.coef) <= 0)) next   # se descartan ajustes con errores estándar no válidos
-  nombre <- sprintf("ARIMA(%d,1,%d)", p, q)
-  modelos_arima[[nombre]] <- m
-  tabla_arima <- rbind(tabla_arima, resumen_modelo(m, nombre))
+      any(diag(m$var.coef) <= 0)) next
+  tabla_arima <- rbind(tabla_arima, resumen(m, sprintf("ARIMA(%d,1,%d)", p, q)))
 }
-tabla_arima <- rbind(tabla_arima, resumen_modelo(modelo_arima, paste(nombre_arma, "-> ARIMA d=1")))
-cat(paste0("\n========== Candidatos ARIMA(p,1,q) sobre ", etq, " ==========\n"))
-print(head(tabla_arima[order(tabla_arima$AICc), ], 10), row.names = FALSE)
-cat("Candidatos ARIMA que pasan Ljung-Box en 24 rezagos:", sum(tabla_arima$LB24_p > 0.05), "\n")
+print(head(tabla_arima[order(tabla_arima$AICc), ], 8), row.names = FALSE)
+cat("Pasan Ljung-Box en 24 rezagos:", sum(tabla_arima$LB24 > 0.05), "\n")
 ```
 
-## 2.3 Residuales del ARIMA: ¿queda estacionalidad sin capturar?
-
-```{r chunk12}
-res_arima <- diagnostico_residuales(modelo_arima, "ARIMA")
-# [-1] quita el rezago 0, así que la posición 12 sí es el rezago 12.
-acf_res_arima <- stats::acf(res_arima, lag.max = 48, plot = FALSE)$acf[-1]
-cat("ACF residual ARIMA en 12, 24, 36:", round(acf_res_arima[c(12, 24, 36)], 3),
-    "| banda:", round(1.96 / sqrt(length(res_arima)), 3), "\n")
-plot(1:48, acf_res_arima, type = "h", lwd = 2, xlab = "Rezago", ylab = "ACF",
-     main = "ACF de residuales ARIMA: picos en 12, 24, 36, 48")
-abline(h = c(-1, 1) * 1.96 / sqrt(length(res_arima)), lty = 2, col = "blue")
-points(c(12, 24, 36, 48), acf_res_arima[c(12, 24, 36, 48)], col = "red", pch = 19, cex = 1.4)
+```{r}
+e <- residuals(modelo_arima)
+acf_res <- acf(e, 48, plot = FALSE)$acf[-1]
+round(acf_res[c(12, 24, 36)], 3)
+plot(1:48, acf_res, type = "h", xlab = "Rezago", ylab = "ACF",
+     main = "ACF de residuales ARIMA")
+abline(h = c(-1, 1) * 1.96 / sqrt(length(e)), lty = 2, col = "blue")
 ```
 
-## 2.4 Pronóstico del ARIMA con intervalos (sec. 7.3)
-
-```{r chunk13}
-# Con lambda = 0, forecast deshace el log automáticamente.
-pron_arima <- forecast::forecast(modelo_arima, h = 12, level = c(80, 95))
+```{r}
+pron_arima <- forecast(modelo_arima, h = 12, level = c(80, 95))
 print(pron_arima)
-plot(pron_arima, include = 60, main = "Pronóstico ARIMA a 12 meses (escala original)",
-     ylab = "ISE")
+plot(pron_arima, include = 60, main = "Pronóstico ARIMA a 12 meses", ylab = "ISE")
 ```
 
-# BLOQUE 3. SARIMA (sección 7.4)
+## SARIMA
 
-## 3.1 Elección de D (y revisión de d)
+Se estiman los SARIMA con p, q ≤ 2 y P, Q ≤ 1, con `d = D = 1`. La regla de elección es la misma.
 
-```{r chunk14}
-cat("\n========== 3.1 Diferencia estacional ==========\n")
-cat(paste0("nsdiffs sobre ", etq, "  (seas, ocsb, ch):"), nsdiffs(serie_trab, test = "seas"),
-    nsdiffs(serie_trab, test = "ocsb"), nsdiffs(serie_trab, test = "ch"), "\n")
-cat(paste0("ACF diff ", etq, " en 12, 24, 36, 48:"), round(acf_estacional, 3), "\n")
+```{r}
+modelos_s <- list()
+tabla_s <- NULL
 
-ise_d12   <- diff(serie_trab, lag = 12)              # (1 - B^12) X_t
-ise_dd12  <- diff(diff(serie_trab, lag = 12))        # (1 - B)(1 - B^12) X_t
-
-cat(paste0("\n--- Pruebas sobre (1-B^12) ", etq, " ---\n"))
-print(adf.test(ise_d12)); print(kpss.test(ise_d12))
-adf_d12 <- ur.df(ise_d12, type = "drift", lags = 24, selectlags = "BIC")
-print(summary(adf_d12)@teststat); print(adf_d12@cval)
-cat("Mismas pruebas SOLO hasta dic-2019 (sin COVID):\n")
-print(adf.test(window(ise_d12, end = c(2019, 12))))
-adf_d12_pre <- ur.df(window(ise_d12, end = c(2019, 12)), type = "drift", lags = 24, selectlags = "BIC")
-print(summary(adf_d12_pre)@teststat); print(adf_d12_pre@cval)
-print(kpss.test(window(ise_d12, end = c(2019, 12))))
-
-cat(paste0("\n--- Pruebas sobre (1-B)(1-B^12) ", etq, " ---\n"))
-print(adf.test(ise_dd12)); print(kpss.test(ise_dd12))
-cat("ndiffs:", ndiffs(ise_dd12), "| nsdiffs:", nsdiffs(ise_dd12), "\n")
-plot(ise_dd12, main = paste0("(1-B)(1-B^12) ", etq, ""), ylab = ""); abline(h = 0, lty = 2)
-```
-
-## 3.2 Identificación de p, q, P, Q con la FAC y la FACP (Nota 7.7)
-
-```{r chunk15}
-par(mfrow = c(2, 1), mar = c(3, 4, 2, 2))
-stats::acf(as.numeric(ise_dd12), lag.max = 48, main = paste0("ACF - (1-B)(1-B^12) ", etq, ""))
-stats::pacf(as.numeric(ise_dd12), lag.max = 48, main = paste0("PACF - (1-B)(1-B^12) ", etq, ""))
-par(mfrow = c(1, 1))
-acf_w  <- stats::acf(ise_dd12, 48, plot = FALSE)$acf[-1]
-pacf_w <- as.numeric(stats::pacf(ise_dd12, 48, plot = FALSE)$acf)
-cat("Banda:", round(1.96 / sqrt(length(ise_dd12)), 3), "\n")
-cat("Rezagos estacionales 12, 24, 36, 48 -> ACF:", round(acf_w[c(12, 24, 36, 48)], 3),
-    "| PACF:", round(pacf_w[c(12, 24, 36, 48)], 3), "\n")
-cat("Primeros rezagos 1-3 -> ACF:", round(acf_w[1:3], 3), "| PACF:", round(pacf_w[1:3], 3), "\n")
-```
-
-## 3.3 Estimación y comparación de candidatos SARIMA (d = 1, D = 1)
-
-```{r chunk16}
-# SARIMA con p, q <= 2 y P, Q <= 1, misma regla de elección del bloque 1.
-tabla_sarima <- NULL; modelos_sarima <- list()
 for (p in 0:2) for (q in 0:2) for (P in 0:1) for (Q in 0:1) {
-  m <- tryCatch(forecast::Arima(ise_ts, order = c(p, 1, q), seasonal = c(P, 1, Q),
-                                lambda = lambda_trabajo, method = "CSS-ML"), error = function(e) NULL)
+  m <- tryCatch(Arima(ISE, order = c(p, 1, q), seasonal = c(P, 1, Q), lambda = 0,
+                     method = "CSS-ML"), error = function(e) NULL)
   if (is.null(m) || length(coef(m)) == 0 || any(is.na(diag(m$var.coef))) ||
-      any(diag(m$var.coef) <= 0)) next   # se descartan ajustes con errores estándar no válidos
+      any(diag(m$var.coef) <= 0)) next
   nombre <- sprintf("SARIMA(%d,1,%d)(%d,1,%d)12", p, q, P, Q)
-  modelos_sarima[[nombre]] <- m
-  tabla_sarima <- rbind(tabla_sarima, resumen_modelo(m, nombre))
+  modelos_s[[nombre]] <- m
+  tabla_s <- rbind(tabla_s, resumen(m, nombre))
 }
-cat("\n========== Candidatos SARIMA (los 12 de menor AICc) ==========\n")
-print(head(tabla_sarima[order(tabla_sarima$AICc), ], 12), row.names = FALSE)
-nombre_sarima <- elegir_modelo(tabla_sarima)
-modelo_sarima <- modelos_sarima[[nombre_sarima]]
-cat("\nSARIMA elegido:", nombre_sarima, "\n")
-print(modelo_sarima); print(coeftest(modelo_sarima))
 
-# Variante con d = 0 y deriva (por la ambigüedad de 3.1).
-# Su AIC no es comparable con los de d = 1 (series distintas); se compara en 3.8.
-modelo_sarima_d0 <- forecast::Arima(ise_ts, order = c(1, 0, 0), seasonal = c(0, 1, 1),
-                                    include.drift = TRUE, lambda = lambda_trabajo, method = "CSS-ML")
-cat("\nVariante SARIMA(1,0,0)(0,1,1)12 con deriva:\n"); print(coeftest(modelo_sarima_d0))
-print(resumen_modelo(modelo_sarima_d0, "SARIMA(1,0,0)(0,1,1)12+deriva"), row.names = FALSE)
+print(head(tabla_s[order(tabla_s$AICc), ], 10), row.names = FALSE)
+nombre_s <- elegir(tabla_s)
+modelo_s <- modelos_s[[nombre_s]]
+cat("\nSARIMA elegido:", nombre_s, "\n")
+print(coeftest(modelo_s))
 ```
 
-## 3.4 Raíces y residuales del SARIMA elegido
+Las raíces de `theta(z)` y `Theta(z^12)` quedan fuera del círculo unitario.
 
-```{r chunk17}
-cf <- coef(modelo_sarima)
-pol_ar  <- c(1, -cf[grepl("^ar", names(cf))]);  pol_ma  <- c(1, cf[grepl("^ma", names(cf))])
-pol_sar <- c(1, -cf[grepl("^sar", names(cf))]); pol_sma <- c(1, cf[grepl("^sma", names(cf))])
-raices_s <- list()
-if (length(pol_ar)  > 1) raices_s[["phi(z)"]]          <- polyroot(pol_ar)
-if (length(pol_ma)  > 1) raices_s[["theta(z)"]]        <- polyroot(pol_ma)
-if (length(pol_sar) > 1) raices_s[["Phi(z^12), en z^12"]] <- polyroot(pol_sar)
-if (length(pol_sma) > 1) raices_s[["Theta(z^12), en z^12"]] <- polyroot(pol_sma)
-for (n in names(raices_s)) cat(n, "-> módulos:", round(Mod(raices_s[[n]]), 4), "\n")
-cat("Todas las raíces fuera del círculo unitario:", all(sapply(raices_s, function(r) all(Mod(r) > 1))), "\n")
-graficar_raices(raices_s, paste("Raíces -", nombre_sarima))
+```{r}
+cf <- coef(modelo_s)
+pol_ar <- c(1, -cf[grepl("^ar", names(cf))])
+pol_ma <- c(1, cf[grepl("^ma", names(cf))])
+pol_sar <- c(1, -cf[grepl("^sar", names(cf))])
+pol_sma <- c(1, cf[grepl("^sma", names(cf))])
 
-res_sarima <- diagnostico_residuales(modelo_sarima, nombre_sarima)
-cusum_cusumsq(res_sarima, "SARIMA")
-plot(ise_ts, col = "red", main = "Valores reales vs ajustados (SARIMA)", ylab = "ISE")
-lines(fitted(modelo_sarima), col = "blue", lwd = 2)
-legend("topleft", legend = c("Valores reales", "Valores ajustados"), col = c("red", "blue"), lty = 1, cex = 0.8)
+raices <- c(
+  if (length(pol_ar) > 1) polyroot(pol_ar),
+  if (length(pol_ma) > 1) polyroot(pol_ma),
+  if (length(pol_sar) > 1) polyroot(pol_sar),
+  if (length(pol_sma) > 1) polyroot(pol_sma)
+)
+raices <- raices[Mod(raices) > 0]
+plot(Re(raices), Im(raices), asp = 1, pch = 19,
+     xlim = c(-3, 3), ylim = c(-3, 3),
+     xlab = "Parte real", ylab = "Parte imaginaria", main = "Raíces del SARIMA")
+symbols(0, 0, circles = 1, inches = FALSE, add = TRUE, fg = "red")
+abline(h = 0, v = 0, lty = 3, col = "gray")
+text(Re(raices), Im(raices), round(Mod(raices), 2), pos = 3, cex = 0.8)
 ```
 
-## 3.5 auto.arima SOLO como referencia
+## Residuales del SARIMA
 
-```{r chunk18}
-modelo_auto <- auto.arima(ise_ts, lambda = lambda_trabajo, stepwise = FALSE, approximation = FALSE)
-modelo_auto_d1 <- auto.arima(ise_ts, d = 1, D = 1, lambda = lambda_trabajo, stepwise = FALSE, approximation = FALSE)
-cat("\nauto.arima libre:", capture.output(print(modelo_auto))[2], "\n")
-cat("auto.arima con d = 1, D = 1:", capture.output(print(modelo_auto_d1))[2], "\n")
-print(coeftest(modelo_auto))
+```{r}
+res_sarima <- residuals(modelo_s)
+plot(res_sarima, main = "Residuales SARIMA", xlab = "Año", ylab = "Residuo")
+acf(res_sarima, 36, main = "ACF de residuales")
+pacf(res_sarima, 36, main = "PACF de residuales")
+qqnorm(res_sarima); qqline(res_sarima, col = "red")
 ```
 
-## 3.6 Ecuación del modelo final con el operador B (Definición 7.6)
-
-```{r chunk19}
-# phi(B) Phi(B^12) (1-B)^d (1-B^12)^D X_t = theta(B) Theta(B^12) Z_t, con
-# phi(z) = 1 - phi1 z - ... y theta(z) = 1 + theta1 z + ...
-fmt  <- function(x) sprintf("%+.4f", x)
-bpow <- function(k) ifelse(k == 1, "B", paste0("B^", k))
-partes <- c()
-if (length(pol_ar) > 1)  partes <- c(partes, paste0("(1 ", paste0(fmt(-cf[grepl("^ar", names(cf))]), bpow(seq_along(pol_ar[-1])), collapse = " "), ")"))
-if (length(pol_sar) > 1) partes <- c(partes, paste0("(1 ", paste0(fmt(-cf[grepl("^sar", names(cf))]), bpow(12 * seq_along(pol_sar[-1])), collapse = " "), ")"))
-partes <- c(partes, paste0("(1 - B)(1 - B^12) ", etq, "_t ="))
-if (length(pol_ma) > 1)  partes <- c(partes, paste0("(1 ", paste0(fmt(cf[grepl("^ma", names(cf))]), bpow(seq_along(pol_ma[-1])), collapse = " "), ")"))
-if (length(pol_sma) > 1) partes <- c(partes, paste0("(1 ", paste0(fmt(cf[grepl("^sma", names(cf))]), bpow(12 * seq_along(pol_sma[-1])), collapse = " "), ")"))
-cat("\nModelo final:\n  ", paste(partes, collapse = " "), "Z_t,  Z_t ~ RB(0,",
-    signif(modelo_sarima$sigma2, 4), ")\n")
+```{r}
+k <- n_coef(modelo_s)
+for (L in c(12, 24, 36)) print(Box.test(res_sarima, L, "Ljung-Box", fitdf = k))
+print(Box.test(res_sarima^2, 24, "Ljung-Box", fitdf = k))
+jarque.bera.test(res_sarima)
 ```
 
-## 3.7 Sensibilidad al COVID (intervención; adelanto del cap. 8.1)
+```{r}
+cusum(res_sarima, "SARIMA")
+```
 
-```{r chunk20}
-# Variables impulso en mar-abr-may 2020 que entran como xreg.
-impulso <- function(anio, mes) as.numeric(abs(time(ise_ts) - (anio + (mes - 1) / 12)) < 1e-6)
+Los residuales del SARIMA ya no muestran autocorrelación; Jarque-Bera sigue rechazando por el choque de 2020.
+
+```{r}
+plot(ISE, col = "red", main = "ISE real y ajustado (SARIMA)", ylab = "ISE")
+lines(fitted(modelo_s), col = "blue", lwd = 2)
+legend("topleft", c("Real", "Ajustado"), col = c("red", "blue"), lty = 1, bty = "n")
+```
+
+`auto.arima` se usa solo como referencia.
+
+```{r}
+auto1 <- auto.arima(ISE, lambda = 0, stepwise = FALSE, approximation = FALSE)
+auto2 <- auto.arima(ISE, d = 1, D = 1, lambda = 0, stepwise = FALSE, approximation = FALSE)
+cat("Libre:", auto1$arma, "\nCon d = D = 1:", auto2$arma, "\n")
+print(coeftest(auto1))
+```
+
+## Efecto del COVID
+
+Se agregan impulsos en marzo, abril y mayo de 2020. La parte estacional casi no cambia, pero la regular sí y quedan residuales grandes: el choque no se describe con tres dummies.
+
+```{r}
+impulso <- function(a, m) as.numeric(abs(time(ISE) - (a + (m - 1) / 12)) < 1e-6)
 xreg_covid <- cbind(mar20 = impulso(2020, 3), abr20 = impulso(2020, 4), may20 = impulso(2020, 5))
-modelo_sarima_covid <- forecast::Arima(ise_ts, order = modelo_sarima$arma[c(1, 6, 2)],
-                                       seasonal = modelo_sarima$arma[c(3, 7, 4)],
-                                       lambda = lambda_trabajo, xreg = xreg_covid, method = "CSS-ML")
-print(coeftest(modelo_sarima_covid))
-cat("Coeficientes SIN dummies:", round(coef(modelo_sarima), 4), "\n")
-cat("Coeficientes CON dummies:", round(coef(modelo_sarima_covid)[names(coef(modelo_sarima))], 4), "\n")
-diagnostico_residuales(modelo_sarima_covid, "SARIMA + impulsos COVID")
+
+modelo_covid <- Arima(ISE, order = modelo_s$arma[c(1, 6, 2)],
+                      seasonal = modelo_s$arma[c(3, 7, 4)],
+                      lambda = 0, xreg = xreg_covid, method = "CSS-ML")
+print(coeftest(modelo_covid))
+cat("Sin dummies:", round(coef(modelo_s), 3), "\n")
+cat("Con dummies:", round(coef(modelo_covid)[names(coef(modelo_s))], 3), "\n")
 ```
 
-## 3.8 Validación predictiva en el conjunto de prueba (misma partición del ML)
+```{r}
+e <- residuals(modelo_covid)
+k <- n_coef(modelo_covid)
+for (L in c(12, 24)) print(Box.test(e, L, "Ljung-Box", fitdf = k))
+jarque.bera.test(e)
+```
 
-```{r chunk21}
-# Prueba desde floor(N*0.80) + 1; error en el nivel Y_{t+6} para 47 orígenes.
-N <- length(ise_ts); H <- 6
-pos_corte  <- floor(N * 0.80) + 1
-fecha_corte <- time(ise_ts)[pos_corte]
-cat("\nCorte de prueba:", format(as.Date(zoo::as.yearmon(fecha_corte))), "| obs. entrenamiento:", pos_corte - 1, "\n")
-ise_train <- window(ise_ts, end = time(ise_ts)[pos_corte - 1])
-origenes  <- (pos_corte - 1):(N - H)             # posiciones del último dato conocido
-cat("Orígenes de prueba:", length(origenes), "\n")
+## Validación
 
-# Parámetros estimados una sola vez con el entrenamiento.
-ajustes_train <- list(
-  "ARIMA (bloque 2)" = forecast::Arima(ise_train, order = modelo_arima$arma[c(1, 6, 2)],
-                                       include.drift = TRUE, lambda = lambda_trabajo,
-                                       fixed = unname(fijos_arima), method = "CSS-ML"),
-  "SARIMA final"     = forecast::Arima(ise_train, order = modelo_sarima$arma[c(1, 6, 2)],
-                                       seasonal = modelo_sarima$arma[c(3, 7, 4)],
-                                       lambda = lambda_trabajo, method = "CSS-ML"),
-  "SARIMA d=0 + deriva" = forecast::Arima(ise_train, order = c(1, 0, 0), seasonal = c(0, 1, 1),
-                                          include.drift = TRUE, lambda = lambda_trabajo, method = "CSS-ML"))
-sarima_dep_train <- depurar(ise_train, modelo_sarima$arma[c(1, 6, 2)], modelo_sarima$arma[c(3, 7, 4)],
-                            lambda = lambda_trabajo)
-if (!is.null(sarima_dep_train$fijos))
-  ajustes_train[[paste0("SARIMA final,", nombre_fijos(sarima_dep_train))]] <- sarima_dep_train
-for (n in names(ajustes_train)) { cat("\n", n, "(solo entrenamiento)\n"); print(coeftest(ajustes_train[[n]])) }
+Se estima con el entrenamiento y se pronostica desde 47 orígenes. El error se mide en el nivel `Y[t+6]`.
 
-reales_h6 <- sapply(origenes, function(o) ise_ts[o + H])
-pred_h6 <- sapply(ajustes_train, function(aj) sapply(origenes, function(o) {
-  x <- window(ise_ts, end = time(ise_ts)[o])
-  forecast::forecast(forecast::Arima(x, model = aj), h = H)$mean[H]
+```{r}
+N <- length(ISE)
+H <- 6
+pos <- floor(N * 0.80) + 1
+train <- window(ISE, end = time(ISE)[pos - 1])
+origenes <- (pos - 1):(N - H)
+
+ajustes <- list(
+  "ARIMA" = Arima(train, order = c(orden[1], 1, orden[3]), include.drift = TRUE,
+                  lambda = 0, fixed = unname(modelo_arma$fijos), method = "CSS-ML"),
+  "SARIMA" = Arima(train, order = modelo_s$arma[c(1, 6, 2)],
+                   seasonal = modelo_s$arma[c(3, 7, 4)], lambda = 0, method = "CSS-ML"),
+  "SARIMA d=0" = Arima(train, order = c(1, 0, 0), seasonal = c(0, 1, 1),
+                       include.drift = TRUE, lambda = 0, method = "CSS-ML")
+)
+```
+
+```{r}
+real <- sapply(origenes, function(o) ISE[o + H])
+pred <- sapply(ajustes, function(a) sapply(origenes, function(o) {
+  x <- window(ISE, end = time(ISE)[o])
+  forecast(Arima(x, model = a), h = H)$mean[H]
 }))
-# Referencias ingenuas: estacional (Y_{t+6} = Y_{t-6}) y persistencia (Y_t).
-pred_h6 <- cbind(pred_h6,
-                 "Ingenuo estacional" = sapply(origenes, function(o) ise_ts[o + H - 12]),
-                 "Persistencia"       = sapply(origenes, function(o) ise_ts[o]))
 
-# Predicciones a h = 6 exportadas del cuaderno de ML (resultados_ml_h6.csv).
+pred <- cbind(pred,
+              "Ingenuo estacional" = sapply(origenes, function(o) ISE[o + H - 12]),
+              "Persistencia" = sapply(origenes, function(o) ISE[o]))
+
 if (file.exists("resultados_ml_h6.csv")) {
   ml <- read.csv("resultados_ml_h6.csv", check.names = FALSE, fileEncoding = "UTF-8")
-  stopifnot(nrow(ml) == length(origenes), max(abs(ml$real_h6 - reales_h6)) < 1e-6)
-  pred_h6 <- cbind(pred_h6, as.matrix(ml[, grepl("^(Árbol|MLP|LSTM)", names(ml))]))
-} else cat(">>> No se encontró resultados_ml_h6.csv: la tabla no incluye los modelos de ML.\n")
+  stopifnot(nrow(ml) == length(origenes), max(abs(ml$real_h6 - real)) < 1e-6)
+  pred <- cbind(pred, as.matrix(ml[, grepl("^(Árbol|MLP|LSTM)", names(ml))]))
+} else cat("No se encontró resultados_ml_h6.csv: faltan los modelos de ML.\n")
 
-metricas <- function(real, pred) c(RMSE = sqrt(mean((real - pred)^2)),
-                                   MAE  = mean(abs(real - pred)),
-                                   MAPE = 100 * mean(abs((real - pred) / real)))
-tabla_prueba <- t(apply(pred_h6, 2, function(p) metricas(reales_h6, p)))
-tabla_prueba <- tabla_prueba[order(tabla_prueba[, "RMSE"]), ]
-cat("\n========== Error en prueba a 6 meses (puntos del ISE) ==========\n")
-print(round(tabla_prueba, 3))
-
-# Diebold-Mariano con varestimator = "bartlett": con h traslapado, la opción por
-# defecto da varianza negativa y cambia a h = 1 en silencio.
-errores <- reales_h6 - pred_h6
-for (rival in intersect(c("Ingenuo estacional", "SARIMA d=0 + deriva",
-                          grep("^(LSTM|MLP)", colnames(errores), value = TRUE),
-                          "ARIMA (bloque 2)"), colnames(errores))) {
-  dm <- dm.test(errores[, "SARIMA final"], errores[, rival], h = H, power = 2, varestimator = "bartlett")
-  cat(sprintf("Diebold-Mariano SARIMA final vs %-20s DM = %6.2f  p = %.4f\n", rival, dm$statistic, dm$p.value))
-}
-
-meses_obj <- as.Date(zoo::as.yearmon(time(ise_ts)[origenes + H]))
-matplot(meses_obj, cbind(reales_h6, pred_h6[, c("SARIMA final", "ARIMA (bloque 2)", "Ingenuo estacional")]),
-        type = "l", lty = c(1, 1, 2, 3), lwd = c(2, 2, 1.5, 1.5), col = c("black", "blue", "orange", "gray40"),
-        xaxt = "n", xlab = "Mes pronosticado (h = 6)", ylab = "ISE", main = "Prueba: real vs pronóstico a 6 meses")
-axis.Date(1, meses_obj, format = "%Y-%m")
-legend("topleft", c("Real", "SARIMA final", "ARIMA", "Ingenuo estacional"),
-       col = c("black", "blue", "orange", "gray40"), lty = c(1, 1, 2, 3), bty = "n", cex = 0.8)
+error <- function(r, p) c(RMSE = sqrt(mean((r - p)^2)),
+                          MAE = mean(abs(r - p)),
+                          MAPE = 100 * mean(abs((r - p) / r)))
+tabla <- t(apply(pred, 2, function(p) error(real, p)))
+print(round(tabla[order(tabla[, "RMSE"]), ], 3))
 ```
 
-## 3.9 Pronóstico final a 12 meses en la escala original
+El cuaderno de redes reporta, para la misma partición, 3.15 (LSTM), 3.19 (MLP), 6.50 (árbol) y 8.65 (persistencia).
 
-```{r chunk22}
-pron_sarima <- forecast::forecast(modelo_sarima, h = 12, level = c(80, 95))
-print(round(as.data.frame(pron_sarima), 2))
-plot(pron_sarima, include = 60, main = paste("Pronóstico", nombre_sarima, "- jul 2026 a jun 2027"),
-     ylab = "ISE (Base 2015 = 100)")
-# Con lambda = 0 el pronóstico es la mediana del ISE (no la media); los
-# intervalos se transforman con exp y se ensanchan con h.
+```{r}
+errores <- real - pred
+for (rival in intersect(c("Ingenuo estacional", "SARIMA d=0", "ARIMA",
+                          grep("^(LSTM|MLP)", colnames(errores), value = TRUE)),
+                        colnames(errores))) {
+  dm <- dm.test(errores[, "SARIMA"], errores[, rival], h = H, power = 2, varestimator = "bartlett")
+  cat(sprintf("SARIMA vs %-20s DM = %6.2f  p = %.4f\n", rival, dm$statistic, dm$p.value))
+}
+```
+
+```{r}
+fechas <- as.Date(zoo::as.yearmon(time(ISE)[origenes + H]))
+matplot(fechas, cbind(real, pred[, c("SARIMA", "ARIMA", "Ingenuo estacional")]),
+        type = "l", lty = c(1, 1, 2, 3), col = c("black", "blue", "orange", "gray40"),
+        xaxt = "n", xlab = "Mes pronosticado", ylab = "ISE", main = "Prueba a 6 meses")
+at <- c(min(fechas), seq(as.Date("2023-01-01"), max(fechas), by = "1 year"))
+axis.Date(1, fechas, at = at, format = "%Y")
+legend("topleft", c("Real", "SARIMA", "ARIMA", "Ingenuo estacional"),
+       col = c("black", "blue", "orange", "gray40"), lty = c(1, 1, 2, 3), bty = "n")
+```
+
+## Pronóstico
+
+```{r}
+pron <- forecast(modelo_s, h = 12, level = c(80, 95))
+print(round(as.data.frame(pron), 2))
+plot(pron, include = 60, main = "Pronóstico SARIMA a 12 meses", ylab = "ISE")
 ```
