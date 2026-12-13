@@ -1,16 +1,38 @@
+```{r paquetes, include=FALSE}
+requeridos <- c("readxl", "forecast", "urca", "aTSA", "tsoutliers", "tseries", "lmtest")
+faltantes <- setdiff(requeridos, rownames(installed.packages()))
+if (length(faltantes) > 0) install.packages(faltantes)
+```
+
 ##1. SERIE ORIGINAL Y BOX-COX
 
 ```{r importar-datos, message=FALSE, warning=FALSE}
 library(readxl)
 
-datos <- read_excel("ISE2005_2026.xlsx", sheet = "Hoja1")
+# El archivo vive en Bases_de_datos; se busca según el directorio de trabajo.
+rutas_ise <- c(
+  "ISE2005_2026.xlsx",
+  "Bases_de_datos/ISE2005_2026.xlsx",
+  "../Bases_de_datos/ISE2005_2026.xlsx",
+  "~/Documents/Github/Series-de-tiempo-2026-2/Bases_de_datos/ISE2005_2026.xlsx"
+)
+ruta_ise <- rutas_ise[file.exists(rutas_ise)][1]
+if (is.na(ruta_ise)) stop("No se encontró ISE2005_2026.xlsx")
+
+datos <- read_excel(ruta_ise, sheet = "Hoja1")
+
+datos <- datos[order(datos$Fecha), ]
+datos$Iset <- as.numeric(gsub(",", ".", as.character(datos$Iset)))
 
 ISE <- ts(
   datos$Iset,
-  start = c(2005, 1),
+  start = c(as.integer(format(min(datos$Fecha), "%Y")),
+            as.integer(format(min(datos$Fecha), "%m"))),
   frequency = 12
 )
 
+cat("Archivo:", ruta_ise, "| observaciones:", length(ISE), "|",
+    paste(start(ISE), collapse = "-"), "a", paste(end(ISE), collapse = "-"), "\n")
 head(ISE)
 ```
 
@@ -360,7 +382,6 @@ par(mfrow = c(1, 1))
 ##6. Outliers
 
 ```{r deteccion-outliers-ise}
-install.packages("tsoutliers")
 library(tsoutliers)
 
 # Modelo SARIMA preliminar
