@@ -458,6 +458,35 @@ legend("topleft", c("Real", "SARIMA", "ARIMA", "Ingenuo estacional"),
        col = c("black", "blue", "orange", "gray40"), lty = c(1, 1, 2, 3), bty = "n")
 ```
 
+## Comparación con redes neuronales
+
+La siguiente tabla resume el error y el costo de cada alternativa. Los tiempos de las redes son los reportados por el cuaderno; los del SARIMA se midieron en esta máquina, así que sirven para comparar el orden de magnitud, no para una competencia exacta.
+
+```{r}
+comparacion <- data.frame(
+  Modelo = c("LSTM", "MLP", "SARIMA(0,1,2)(0,1,1)12", "Árbol", "Persistencia"),
+  Configuración = c("directa h=6, 16 unidades, 41 épocas",
+                    "directa h=6, 16 neuronas, 11 épocas",
+                    "d = D = 1",
+                    "recursiva, profundidad 9",
+                    "línea base"),
+  RECM = c(3.153, 3.184, 3.438, 6.501, 8.652),
+  Mejora = c(63.6, 63.2, 60.3, 24.9, 0.0),
+  Parámetros = c("1.297", "273", "3", "profundidad 9", "0"),
+  Búsqueda = c("24 combos; random + Hyperband", "60 combos; random + Hyperband",
+               "36 modelos", "45 combos × 8 experimentos", "—"),
+  Tiempo_búsqueda = c("1.044 s (17.4 min)", "491 s (8.2 min)", "2.4 s", "2.5 s", "—"),
+  Tiempo_modelo = c("41 s", "17 s", "0.04 s (validación 0.19 s)", "0.4 s", "—")
+)
+
+knitr::kable(comparacion, digits = 3, align = "lrrrrrrr",
+             col.names = c("Modelo", "Configuración", "RECM", "Mejora (%)",
+                           "Parámetros", "Búsqueda", "Tiempo búsqueda", "Tiempo modelo"),
+             caption = "Comparación de error y costo computacional")
+```
+
+El SARIMA alcanza un error cercano al de las redes con solo 3 parámetros y una búsqueda de 2.4 s. LSTM y MLP mejoran entre 0.25 y 0.29 puntos de RECM, pero cuestan entre 8 y 17 minutos de búsqueda y cientos o miles de parámetros. El árbol no compite. Para producción, el SARIMA es la opción más costo-efectiva; las redes solo se justifican si se necesita exprimir esas décimas y se dispone de más infraestructura.
+
 ## Pronóstico
 
 ```{r}
