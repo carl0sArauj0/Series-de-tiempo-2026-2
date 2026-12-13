@@ -485,6 +485,18 @@ knitr::kable(comparacion, digits = 3, align = "lrrrrrrr",
              caption = "Comparación de error y costo computacional")
 ```
 
+```{r}
+par(mfrow = c(1, 2), mar = c(4, 5, 3, 1))
+etiq <- c("LSTM", "MLP", "SARIMA", "Árbol", "Persistencia")
+rmse <- setNames(comparacion$RECM, etiq)
+barplot(rmse, col = c("#c0392b", "#2980b9", "#165D89", "#27ae60", "gray60"),
+        las = 2, ylab = "RECM a 6 meses", main = "Error")
+tiempos <- c(LSTM = 1044, MLP = 491, SARIMA = 2.4, `Árbol` = 2.5)
+barplot(tiempos, log = "y", col = c("#c0392b", "#2980b9", "#165D89", "#27ae60"),
+        las = 2, ylab = "segundos (escala log)", main = "Tiempo de búsqueda")
+par(mfrow = c(1, 1))
+```
+
 El SARIMA alcanza un error cercano al de las redes con solo 3 parámetros y una búsqueda de 2.4 s. LSTM y MLP mejoran entre 0.25 y 0.29 puntos de RECM, pero cuestan entre 8 y 17 minutos de búsqueda y cientos o miles de parámetros. El árbol no compite. Para producción, el SARIMA es la opción más costo-efectiva; las redes solo se justifican si se necesita exprimir esas décimas y se dispone de más infraestructura.
 
 ## Pronóstico
