@@ -424,3 +424,13 @@ oct 2026: 131.53     jun 2027: 131.48
 - **¿Si la LSTM tiene menor error, por qué usar SARIMA?** La diferencia (0.25–0.29 puntos) no es significativa, y el SARIMA es 200–400 veces más barato de entrenar y mucho más interpretable.
 - **¿Cómo se eligió el corte de prueba?** Es la misma partición del cuaderno de redes: 80 % inicial y prueba desde marzo de 2022, con error a 6 meses en niveles.
 - **¿Por qué no se reestima en cada origen de la validación?** Porque se evalúa el modelo entrenado una vez; reestimar en cada origen sería otra estrategia y cambiaría la comparación con el cuaderno de redes.
+
+## Cómo exportar el PDF
+
+El PDF ya está generado en `Guia_presentacion.pdf`. Para regenerarlo con las gráficas incrustadas, ejecutar desde cualquier carpeta:
+
+```bash
+bash convertir_pdf.sh
+```
+
+El script usa `xelatex` y las fuentes DejaVu, que incluyen los símbolos matemáticos del documento.
