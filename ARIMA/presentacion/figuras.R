@@ -31,8 +31,8 @@ m_s <- Arima(ISE, order = c(0, 1, 2), seasonal = c(0, 1, 1), lambda = 0,
              method = "CSS-ML")
 
 # 3. Raíces sobre el círculo unitario
-plot_raices <- function(raices, titulo) {
-  lim <- max(1.3, max(Mod(raices)) + 0.2)
+plot_raices <- function(raices, titulo, lim = NULL) {
+  if (is.null(lim)) lim <- max(1.3, max(Mod(raices)) + 0.2)
   plot(Re(raices), Im(raices), asp = 1, pch = 19, cex = 1.3,
        xlim = c(-lim, lim), ylim = c(-lim, lim),
        xlab = "Parte real", ylab = "Parte imaginaria", main = titulo)
@@ -118,4 +118,67 @@ tiempos <- c(1044, 491, 2.4, 2.5)
 names(tiempos) <- c("LSTM", "MLP", "SARIMA", "Árbol")
 barplot(tiempos, log = "y", col = c("#c0392b", "#2980b9", "#165D89", "#27ae60"),
         las = 2, ylab = "segundos (escala log)", main = "Tiempo de búsqueda")
+dev.off()
+
+# 8. Pronóstico ARIMA (para contrastar con el SARIMA)
+m_arima <- Arima(ISE, order = c(1, 1, 2), include.drift = TRUE, lambda = 0,
+                 fixed = c(NA, 0, NA, NA), method = "CSS-ML")
+png("presentacion/08_arima_pronostico.png", width = 1600, height = 700, res = 150)
+plot(forecast(m_arima, h = 12, level = c(80, 95)), include = 60,
+     main = "Pronóstico ARIMA a 12 meses", ylab = "ISE")
+dev.off()
+
+# 9. ACF de residuales del ARIMA
+png("presentacion/09_acf_res_arima.png", width = 1600, height = 650, res = 150)
+acf(residuals(m_arima), 48, main = "ACF de residuales ARIMA")
+dev.off()
+
+# 10. Ajuste del SARIMA
+png("presentacion/10_ajuste_sarima.png", width = 1600, height = 700, res = 150)
+plot(ISE, col = "red", main = "ISE real y ajustado (SARIMA)", ylab = "ISE")
+lines(fitted(m_s), col = "blue", lwd = 2)
+legend("topleft", c("Real", "Ajustado"), col = c("red", "blue"), lty = 1, bty = "n")
+dev.off()
+
+# 11. Residuales del ARMA
+res_a <- residuals(m_arma)
+png("presentacion/11_residuales_arma.png", width = 1800, height = 1200, res = 150)
+par(mfrow = c(2, 3), mar = c(4, 4, 3, 1))
+plot(res_a, main = "Residuales ARMA", ylab = "Residuo"); abline(h = 0, lty = 2)
+acf(res_a, 36, main = "ACF"); pacf(res_a, 36, main = "PACF")
+qqnorm(res_a, main = "QQ normal"); qqline(res_a, col = "red")
+N <- length(res_a); t <- 1:N
+cum <- cumsum(res_a) / sd(res_a); cumq <- cumsum(res_a^2) / sum(res_a^2)
+LS <- 0.948 * sqrt(N) + 2 * 0.948 * t / sqrt(N)
+LQS <- 0.14422 + t / N; LQI <- -0.14422 + t / N
+plot(cum, type = "l", ylim = range(cum, -LS, LS), main = "CUSUM", ylab = "")
+lines(LS, type = "S", col = "red"); lines(-LS, type = "S", col = "red")
+plot(cumq, type = "l", ylim = range(cumq, LQI, LQS), main = "CUSUMSQ", ylab = "")
+lines(LQS, type = "S", col = "red"); lines(LQI, type = "S", col = "red")
+dev.off()
+
+# 12. Raíces del AR(12) que muestran la raíz unitaria estacional
+fijos_ar12 <- rep(0, 12); fijos_ar12[c(1, 2, 12)] <- NA
+ar12 <- Arima(dlogISE, order = c(12, 0, 0), include.mean = TRUE,
+              fixed = c(fijos_ar12, NA), method = "CSS-ML")
+raices12 <- polyroot(c(1, -coef(ar12)[1:12]))
+png("presentacion/12_raices_ar12.png", width = 1600, height = 700, res = 150)
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot_raices(raices12, "Raíces del AR(12)")
+plot_raices(raices12, "Zoom: módulos 1.006 - 1.027", lim = 1.08)
+dev.off()
+
+# 13. Diferencias regular y estacional
+d12 <- diff(logISE, 12)
+dd12 <- diff(d12)
+png("presentacion/13_diferencias.png", width = 1600, height = 650, res = 150)
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot(d12, main = "(1 - B^12) log(ISE)", ylab = "")
+plot(dd12, main = "(1 - B)(1 - B^12) log(ISE)", ylab = "")
+dev.off()
+
+# 3b. Raíces del SARIMA por separado (para la Parte 2)
+png("presentacion/03b_raices_sarima.png", width = 900, height = 800, res = 150)
+par(mar = c(4, 4, 3, 1))
+plot_raices(raices_s, "SARIMA(0,1,2)(0,1,1)12")
 dev.off()
