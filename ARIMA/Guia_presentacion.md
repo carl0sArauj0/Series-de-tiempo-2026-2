@@ -9,6 +9,8 @@
 | 1 | Apertura y datos; serie y transformación; ACF/PACF; raíz unitaria regular; diferencia estacional; ARMA; residuales del ARMA; ARIMA y su fallo; síntesis | 30 min |
 | 2 | Recapitulación; búsqueda SARIMA; coeficientes y raíces; residuales; COVID; validación; comparación con redes; pronóstico; cierre | 30 min |
 
+Los tiempos de los bloques suman 30 minutos por parte. Las preguntas frecuentes son material de apoyo para la ronda de preguntas y no están incluidas en esos 30 minutos.
+
 **Cómo usar esta guía:** cada bloque trae el código mínimo que se muestra, la salida resumida, qué significa y cómo explicarlo. Las figuras están referenciadas con rutas relativas y el PDF las incrusta.
 
 ---
