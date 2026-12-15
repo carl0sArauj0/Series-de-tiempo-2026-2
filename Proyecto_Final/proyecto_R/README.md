@@ -1,0 +1,32 @@
+# PM10 mensual de Bogotá en R
+
+Proyecto final de Series de Tiempo (UNAL). Carlos Araújo y Julián Mesa.
+
+| Ruta | Contenido |
+|---|---|
+| `R/` | Funciones: `datos.R` (lectura y partición), `evaluacion.R` (origen rodante, métricas, Diebold-Mariano), `sarima.R`, `ml.R`, `graficos.R` |
+| `analisis/proyecto_pm10.Rmd` | Análisis completo; `proyecto_pm10.html` es la versión compilada |
+| `analisis/01_entrenar_redes.R` | Búsqueda y entrenamiento de la MLP y la LSTM con `torch` (unos 14 minutos) |
+| `data/` | `redes.rds` (pesos de las redes) y `resultados.rds` (salidas que lee la app) |
+| `app/` | App en Shiny |
+
+Los datos se leen de `../../Series_de_tiempo_Proyecto_Final/bogota_pm10_mensual.csv` y no se copian.
+
+## Cómo correrlo
+
+Desde `Proyecto_Final/proyecto_R`, con R 4.6:
+
+```r
+source("paquetes.R")        # instala lo que falte
+shiny::runApp("app")        # usa los .rds guardados; no entrena nada
+rmarkdown::render("analisis/proyecto_pm10.Rmd")   # reajusta árbol y SARIMA, y rehace resultados.rds
+```
+
+Para reentrenar las redes (no hace falta para lo anterior): `install.packages("torch")`, `torch::install_torch()` y
+`Rscript analisis/01_entrenar_redes.R`. Después hay que volver a compilar el Rmd.
+
+## Reglas de evaluación
+
+- Entrenamiento 2007-2018 (n = 144), validación 2019-2021 (36) y prueba 2022-2024 (36), igual para todos los modelos.
+- Pronósticos a h = 1, ..., 6 meses con origen rodante (31 orígenes por conjunto) y parámetros fijos.
+- SARIMA recursivo; árbol, MLP y LSTM directos.

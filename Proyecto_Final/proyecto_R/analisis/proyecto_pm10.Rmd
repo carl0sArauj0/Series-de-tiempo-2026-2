@@ -1,0 +1,549 @@
+---
+title: "PM10 mensual de Bogotá: descriptivo, aprendizaje automático y SARIMA"
+author: "Carlos Araújo / Julián Mesa"
+date: "Series de Tiempo, Universidad Nacional de Colombia"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.width = 10, fig.height = 4.5,
+                      fig.align = "center", comment = "")
+```
+
+```{r funciones}
+raiz <- ".."
+for (f in c("datos", "evaluacion", "sarima", "ml", "graficos"))
+  source(file.path(raiz, "R", paste0(f, ".R")), encoding = "UTF-8")
+library(forecast)
+library(patchwork)
+tabla <- function(x, dig = 3, ...) {
+  p <- intersect(c("p_valor", "max_p", "LB24", "LB36"), names(x))
+  x[p] <- lapply(x[p], function(v) ifelse(is.na(v), "", format.pval(v, digits = 2, eps = 1e-4)))
+  knitr::kable(x, digits = dig, row.names = FALSE, ...)
+}
+```
+
+# Datos y reglas de evaluación
+
+La serie es el promedio mensual de PM10 (µg/m³) de 9 estaciones de la RMCAB, construido como explica el `LEEME.md`
+de los datos. Solo se usa `bogota_pm10_mensual.csv`.
+
+```{r datos}
+d <- leer_pm10(raiz)
+y <- serie_ts(log(d$pm10))              # toda la serie, en log
+y_ent <- hasta(y, FIN_ENTRENA)          # lo único con lo que se estima
+cat("Rango:", d$mes[1], "a", d$mes[nrow(d)], "| n =", nrow(d), "| faltantes:", sum(is.na(d$pm10)), "\n")
+tabla(subset(d, dias_validos < dias_mes, c(mes, pm10, dias_validos, dias_mes)))
+```
+
+No hay meses faltantes. El único mes incompleto es abril de 2007, con 27 de 30 días válidos, así que no se imputa nada.
+
+```{r particion}
+tabla(tabla_particion())
+```
+
+**Cómo se pronostica.** Se pronostican **h = 1, 2, ..., 6 meses** con **origen rodante**. En cada origen se conocen los
+datos hasta ese mes y se pronostican los 6 siguientes; luego el origen avanza un mes. Cada conjunto tiene 31 orígenes y
+los 6 meses de cada uno caen completos dentro del conjunto.
+
+- **Parámetros fijos.** Todos los modelos se estiman una sola vez, con 2007-01 a 2018-12. Al mover el origen, los datos
+  nuevos entran solo como rezagos observados; nada se reestima.
+- **SARIMA:** multipaso **recursivo**. **Árbol, MLP y LSTM:** **directo**, una salida por cada h.
+- **Validación:** escoge hiperparámetros, época de parada de las redes y variante del SARIMA. **Prueba:** solo reporte.
+- **Error en log:** `log(y) - mu`, comparable entre modelos. **Error en niveles:** usa el pronóstico `exp(mu + sigma²/2)`.
+  Sigma es la desviación del pronóstico a h pasos; en los SARIMA sale del modelo y en los demás, de los errores de
+  entrenamiento.
+
+El horizonte es de 6 meses porque a 12 la persistencia y el ingenuo estacional son el mismo pronóstico.
+
+# Descriptivo
+
+Los gráficos muestran toda la serie. Las decisiones (Box-Cox, d, D, órdenes y outliers) se toman solo con el entrenamiento.
+Las líneas verticales separan entrenamiento, validación y prueba.
+
+```{r serie}
+graf_serie(d, tendencia = TRUE)
+graf_serie(d, log = TRUE, tendencia = TRUE)
+```
+
+```{r media-anual}
+anual <- aggregate(pm10 ~ anio, transform(d, anio = as.integer(format(fecha, "%Y"))), mean)
+aj <- lm(log(pm10) ~ anio, anual)
+round(setNames(anual$pm10, anual$anio), 1)
+cat(sprintf("Tendencia log-lineal de la media anual: %.1f %% por año (R² = %.2f)\n",
+            100 * (exp(coef(aj)[2]) - 1), summary(aj)$r.squared))
+```
+
+La media anual baja de `r round(anual$pm10[1])` a `r round(anual$pm10[18])` µg/m³. La caída no es uniforme: hay un escalón en
+2019-2020 y desde entonces la serie se aplana. Esto importa más adelante, porque el entrenamiento termina en 2018.
+
+```{r boxcox, fig.width=7}
+x_ent <- serie_ts(d$pm10[1:FIN_ENTRENA])
+round(c(guerrero = BoxCox.lambda(x_ent, "guerrero", lower = -1),
+        loglik = BoxCox.lambda(x_ent, "loglik", lower = -1)), 2)
+graf_boxcox(x_ent)
+```
+
+Los métodos no dan el mismo λ, pero todos quedan cerca de 0. Se trabaja con el logaritmo.
+
+```{r acf-serie}
+graf_acf(y_ent, "log(PM10), entrenamiento")
+graf_acf(diff(y_ent, 12), "Diferencia estacional de log(PM10), entrenamiento")
+```
+
+La ACF de la serie en log decae despacio y sube en los múltiplos de 12: hay tendencia y estacionalidad anual. Con la
+diferencia estacional queda correlación en los primeros rezagos y un pico negativo en 12.
+
+```{r estacionalidad}
+graf_caja_mes(d)
+```
+
+```{r monthplot, fig.height=5}
+graf_monthplot(y)
+```
+
+La estacionalidad es bimodal: máximo en febrero y marzo, mínimo en junio y julio, y un segundo máximo hacia noviembre y
+diciembre. El monthplot muestra que todos los meses bajan a lo largo de los años con un perfil parecido.
+
+# Aprendizaje automático
+
+Los tres modelos reciben la misma entrada: los 12 últimos valores de la diferencia estacional
+`z[t] = log(y[t]) - log(y[t-12])`, la misma D = 1 que se usa en el SARIMA. Cada ventana resume 24 meses de log(PM10). La salida son los 6
+meses siguientes (directo) y se vuelve a log sumando el valor observado un año antes. Trabajar con `z` evita que el árbol
+tenga que extrapolar la tendencia.
+
+```{r ventanas}
+w <- ventanas(y, ORI_ENTRENA)
+cat("Ventanas de entrenamiento:", nrow(w$X), "| entradas:", ncol(w$X), "| salidas:", ncol(w$Y),
+    "| último mes usado:", mes_txt(max(ORI_ENTRENA) + H), "\n")
+```
+
+Son pocas ventanas para una red, así que se buscan redes pequeñas, con regularización y promediando 5 semillas.
+
+## Árbol de regresión
+
+Un árbol `rpart` por horizonte, con los mismos hiperparámetros. Búsqueda en malla (54 combinaciones), elegida con la
+validación.
+
+```{r arbol, fig.height=5}
+arbol <- buscar_arbol(hasta(y, FIN_VALIDA))
+tabla(head(arbol$tabla, 6), 4)
+graf_arbol(arbol$modelo[[1]])
+```
+
+## MLP y LSTM
+
+Se entrenan con `torch` en `analisis/01_entrenar_redes.R` (Adam, lotes de 16, máximo 400 épocas, paciencia de 30). La
+validación escoge los hiperparámetros y la época de parada; los pesos se estiman solo con el entrenamiento. Aquí se leen de
+`data/redes.rds`.
+
+```{r redes}
+redes <- readRDS(file.path(raiz, "data", "redes.rds"))
+tabla(head(redes$MLP$tabla, 6), 4, caption = paste("MLP: mejores de", nrow(redes$MLP$tabla)))
+tabla(head(redes$LSTM$tabla, 6), 4, caption = paste("LSTM: mejores de", nrow(redes$LSTM$tabla)))
+ml <- list(`Árbol` = arbol, MLP = redes$MLP, LSTM = redes$LSTM)
+```
+
+```{r resumen-ml}
+hp_txt <- function(m) with(m$hp, switch(m$tipo,
+  arbol = sprintf("profundidad %d, mínimo %d por hoja, cp = %s", maxdepth, minbucket, cp),
+  mlp = sprintf("%d capa(s) de %d, dropout %s, lr %s, L2 %s", capas, unidades, dropout, lr, wd),
+  lstm = sprintf("%d unidades, dropout %s, lr %s, L2 %s", unidades, dropout, lr, wd)))
+tabla_ml <- data.frame(
+  Modelo = names(ml), Hiperparámetros = sapply(ml, hp_txt),
+  Parámetros = c(sprintf("%d hojas en 6 árboles", arbol$parametros),
+                 sprintf("%d por red x 5 semillas", sapply(redes, `[[`, "parametros"))),
+  Épocas = c("-", sapply(redes, function(r) paste(r$epocas, collapse = ", "))),
+  Combinaciones = sapply(ml, function(m) nrow(m$tabla)),
+  t_búsqueda_s = sapply(ml, `[[`, "t_busqueda"), t_modelo_s = sapply(ml, `[[`, "t_modelo"))
+tabla(tabla_ml, 2)
+```
+
+```{r pron-ml}
+pron <- rbind(ingenuos(y, "Validación"),
+              do.call(rbind, lapply(names(ml), function(n) rodar_ml(n, ml[[n]], y, "Validación"))))
+tabla(tabla_global(pron, "Validación"))
+```
+
+El RECM de validación de estos tres modelos es **optimista**, porque sus hiperparámetros se escogieron minimizándolo.
+
+# SARIMA
+
+Todos los modelos de esta sección se ajustan con **`r mes_txt(1)` a `r mes_txt(FIN_ENTRENA)`, n = `r length(y_ent)`**. Con
+D = 1 quedan `r length(y_ent) - 12` observaciones después de diferenciar, y con d = D = 1, `r length(y_ent) - 13`.
+
+## Raíz unitaria: d
+
+```{r raiz-unitaria}
+pruebas <- function(x, nombre) {
+  a <- urca::ur.df(x, type = "trend", lags = 18, selectlags = "BIC")
+  b <- urca::ur.df(x, type = "drift", lags = 18, selectlags = "BIC")
+  data.frame(Serie = nombre, ADF_tendencia = a@teststat[1], crítico_5 = a@cval[1, 2],
+             ADF_constante = b@teststat[1], crítico_5c = b@cval[1, 2],
+             KPSS_tend_p = tseries::kpss.test(x, "Trend")$p.value,
+             KPSS_nivel_p = tseries::kpss.test(x, "Level")$p.value)
+}
+raiz_u <- rbind(pruebas(y_ent, "log(PM10)"), pruebas(diff(y_ent), "(1-B) log"),
+                pruebas(diff(y_ent, 12), "(1-B^12) log"),
+                pruebas(diff(diff(y_ent, 12)), "(1-B)(1-B^12) log"))
+tabla(raiz_u)
+```
+
+El p-valor de KPSS está truncado entre 0.01 y 0.10. En `log(PM10)` la ADF con tendencia rechaza la raíz unitaria y la KPSS con
+tendencia no rechaza la estacionariedad. Sin tendencia ocurre lo contrario. La lectura conjunta es que, dentro del
+entrenamiento, la serie es **estacionaria alrededor de una tendencia**, es decir, `d = 0` con deriva. Es distinto del ISE, que sí
+necesitaba `d = 1`.
+
+Una tendencia determinística supone que el ritmo de caída de 2007-2018 continúa, y eso no está garantizado. Por eso se
+conserva la variante `d = 1` y la validación decide entre las dos.
+
+## Diferencia estacional: D
+
+```{r D}
+sapply(c("seas", "ocsb", "ch", "hegy"), function(t) nsdiffs(y_ent, test = t))
+round(setNames(acf(diff(y_ent), 48, plot = FALSE)$acf[c(13, 25, 37, 49)], c(12, 24, 36, 48)), 2)
+```
+
+Las pruebas no coinciden: la fuerza estacional pide D = 1; OCSB, Canova-Hansen y HEGY dan 0. La ACF de la serie
+diferenciada decae muy poco en 12, 24, 36 y 48. Se prueba entonces D = 0 con el mismo criterio de selección:
+
+```{r D0}
+t0 <- proc.time()[[3]]
+b_D0 <- buscar(y_ent, 0, 0, 2, 2, 1, 1)
+tabla(head(b_D0$tabla, 5))
+```
+
+Con D = 0 los mejores modelos no pasan Ljung-Box al 5 %, así que se usa **D = 1**.
+
+## ARMA
+
+ARMA(p,q) con p, q ≤ 3 sobre log(PM10), con media y tendencia lineal (d = 0). Se elige el menor AICc entre los que tienen
+coeficientes significativos, parte regular causal e invertible y residuales sin autocorrelación; si ninguno pasa Ljung-Box, se
+omite esa condición.
+
+```{r arma}
+b_arma <- buscar(y_ent, 0, 0, 3, 3)
+tabla(head(b_arma$tabla, 6))
+e_arma <- elegir(b_arma)
+cat("ARMA elegido:", e_arma$nombre, "| pasa Ljung-Box:", e_arma$pasa_LB, "\n")
+tabla(tabla_coef(e_arma$modelo), 4)
+```
+
+```{r arma-res}
+tabla(tabla_diagnostico(e_arma$modelo))
+graf_acf(residuals(e_arma$modelo), "Residuales del ARMA")
+```
+
+## ARIMA
+
+ARIMA(p,1,q) con deriva, la versión con raíz unitaria.
+
+```{r arima}
+b_arima <- buscar(y_ent, 1, 0, 3, 3)
+tabla(head(b_arima$tabla, 6))
+e_arima <- elegir(b_arima)
+cat("ARIMA elegido:", e_arima$nombre, "| pasa Ljung-Box:", e_arima$pasa_LB, "\n")
+tabla(tabla_diagnostico(e_arima$modelo))
+graf_acf(residuals(e_arima$modelo), "Residuales del ARIMA")
+```
+
+Pasan Ljung-Box en 24 rezagos `r sum(b_arma$tabla$LB24 > 0.05) + sum(b_arima$tabla$LB24 > 0.05)` de los
+`r nrow(b_arma$tabla) + nrow(b_arima$tabla)` modelos ARMA y ARIMA: falta la parte estacional.
+
+## SARIMA
+
+p, q ≤ 2 y P, Q ≤ 1, con D = 1. Se busca por separado con d = 0 (con deriva) y con d = 1.
+
+```{r sarima}
+b_s0 <- buscar(y_ent, 0, 1, 2, 2, 1, 1)
+b_s1 <- buscar(y_ent, 1, 1, 2, 2, 1, 1)
+t_sarima <- proc.time()[[3]] - t0
+n_sarima <- nrow(b_D0$tabla) + nrow(b_arma$tabla) + nrow(b_arima$tabla) + nrow(b_s0$tabla) + nrow(b_s1$tabla)
+e_s0 <- elegir(b_s0)
+e_s1 <- elegir(b_s1)
+tabla(head(b_s0$tabla, 6), caption = "d = 0, D = 1")
+tabla(head(b_s1$tabla, 6), caption = "d = 1, D = 1")
+cat("d = 0:", e_s0$nombre, "| pasa Ljung-Box:", e_s0$pasa_LB,
+    "\nd = 1:", e_s1$nombre, "| pasa Ljung-Box:", e_s1$pasa_LB, "\n")
+```
+
+Los AICc solo se comparan dentro de una misma pareja (d, D), porque al diferenciar cambian los datos.
+
+```{r coef-sarima}
+tabla(tabla_coef(e_s0$modelo), 4, caption = paste("SARIMA", e_s0$nombre))
+tabla(tabla_coef(e_s1$modelo), 4, caption = paste("SARIMA", e_s1$nombre))
+```
+
+**Θ₁ queda en −1**, en la frontera de invertibilidad. Significa que la estacionalidad casi no cambia en el entrenamiento: el
+modelo equivale a una regresión con un efecto fijo por mes, y es coherente con el D = 0 de OCSB y CH. El pronóstico sigue bien
+definido, pero el error estándar y el p-valor de Θ₁ no son confiables. La equivalencia se comprueba con d = 0, comparando los
+pronósticos en log:
+
+```{r dummies}
+Xm <- cbind(seq_along(y_ent), model.matrix(~ factor(cycle(y_ent)))[, -1])
+Xf <- cbind(FIN_ENTRENA + 1:H, diag(12)[1:H, -1])
+colnames(Xm) <- colnames(Xf) <- c("t", MESES[-1])
+det <- Arima(y_ent, order = ordenes(e_s0$modelo)$orden, xreg = Xm, method = "ML")
+round(rbind(SARIMA = as.numeric(forecast(e_s0$modelo, h = H)$mean),
+            `Tendencia + meses + ARMA` = as.numeric(forecast(det, xreg = Xf)$mean)), 3)
+```
+
+```{r raices}
+graf_raices(e_s0$modelo, paste("SARIMA", e_s0$nombre)) + graf_raices(e_s1$modelo, paste("SARIMA", e_s1$nombre))
+```
+
+`auto.arima`, solo como referencia:
+
+```{r auto}
+auto.arima(y_ent, stepwise = FALSE, approximation = FALSE)
+```
+
+## Residuales
+
+```{r res-tablas}
+tabla(tabla_diagnostico(e_s0$modelo), caption = paste("SARIMA", e_s0$nombre))
+tabla(tabla_diagnostico(e_s1$modelo), caption = paste("SARIMA", e_s1$nombre))
+```
+
+```{r res-graf}
+graf_residuales(e_s1$modelo, paste("Residuales del SARIMA", e_s1$nombre)) + graf_qq(e_s1$modelo) +
+  plot_layout(widths = c(2, 1))
+graf_acf(residuals(e_s1$modelo), "Residuales del SARIMA", 36)
+graf_cusum(e_s1$modelo)
+```
+
+Las pruebas no detectan autocorrelación en los residuales ni en sus cuadrados, y CUSUM y CUSUMSQ se mantienen dentro de los
+límites. Solo falla la normalidad, por unos pocos residuales grandes: son los candidatos a outliers.
+
+## Outliers
+
+Se aplica a las dos variantes el mismo ciclo: `locate.outliers` (valor crítico 3.5, δ = 0.7), reajuste con las intervenciones como
+`xreg`, retiro una por una de las que tienen p > 0.05 y nueva detección, hasta que no aparezcan más. Una intervención retirada
+no vuelve a entrar.
+
+```{r outliers}
+t0 <- proc.time()[[3]]
+o_s0 <- outliers_iterativos(y_ent, e_s0$modelo)
+o_s1 <- outliers_iterativos(y_ent, e_s1$modelo)
+t_out <- proc.time()[[3]] - t0
+tabla(o_s0$historia, caption = paste("Iteraciones, SARIMA", e_s0$nombre))
+tabla(o_s1$historia, caption = paste("Iteraciones, SARIMA", e_s1$nombre))
+```
+
+El código de cada intervención es el tipo y el número de la observación. Las fechas están en la tabla final:
+
+```{r outliers-final}
+tabla(tabla_outliers(o_s0), 4, caption = paste("Outliers finales, SARIMA", e_s0$nombre))
+tabla(tabla_outliers(o_s1), 4, caption = paste("Outliers finales, SARIMA", e_s1$nombre))
+graf_intervenciones(y_ent, o_s1)
+# regresoras() debe dar lo mismo que tsoutliers::outliers.effects()
+all.equal(unname(regresoras(o_s1$mo, FIN_ENTRENA)),
+          unname(as.matrix(tsoutliers::outliers.effects(
+            tsoutliers::outliers(o_s1$mo$type, o_s1$mo$ind), FIN_ENTRENA))))
+```
+
+Enero de 2016 aparece en las dos variantes como cambio transitorio y es el efecto más fuerte. Coincide con El Niño
+2015-2016, aunque el modelo no prueba la causa.
+
+```{r out-coef}
+tabla(tabla_coef(o_s1$modelo), 4, caption = "Coeficientes con intervenciones, d = 1")
+tabla(tabla_diagnostico(o_s0$modelo), caption = paste("Con intervenciones, SARIMA", e_s0$nombre))
+tabla(tabla_diagnostico(o_s1$modelo), caption = paste("Con intervenciones, SARIMA", e_s1$nombre))
+graf_residuales(o_s1$modelo, "Residuales con intervenciones, d = 1") + graf_qq(o_s1$modelo) +
+  plot_layout(widths = c(2, 1))
+graf_cusum(o_s1$modelo)
+```
+
+Con las intervenciones Jarque-Bera ya no rechaza y el AICc baja en las dos variantes. En la de d = 1, Ljung-Box sobre los
+residuales al cuadrado sí rechaza al 5 %: hay un indicio de varianza no constante y sus intervalos son aproximados.
+
+## Elección de la variante con la validación
+
+```{r sarima-valida}
+nom <- c("ARMA", "ARIMA", "SARIMA d=0", "SARIMA d=0 + outliers", "SARIMA d=1", "SARIMA d=1 + outliers")
+modelos_s <- setNames(list(list(m = e_arma$modelo), list(m = e_arima$modelo), list(m = e_s0$modelo),
+  list(m = o_s0$modelo, out = o_s0), list(m = e_s1$modelo), list(m = o_s1$modelo, out = o_s1)), nom)
+correr <- function(conj) do.call(rbind, lapply(nom, function(n)
+  rodar_sarima(n, modelos_s[[n]]$m, y, conj, modelos_s[[n]]$out)))
+pron <- rbind(pron, correr("Validación"))
+tv <- tabla_global(pron[pron$modelo %in% nom, ], "Validación")
+tabla(tv)
+sarima_final <- tv$modelo[grepl("outliers", tv$modelo)][1]
+cat("SARIMA final:", sarima_final, "\n")
+v <- setNames(tv$RECM_log, tv$modelo)
+```
+
+La validación prefiere **d = 1**, aunque las pruebas de raíz unitaria apuntaban a d = 0. La explicación es el escalón de 2019-2020: con
+d = 0 el pronóstico vuelve a la tendencia estimada hasta 2018, mientras que con d = 1 se adapta al nivel nuevo.
+
+Con d = 1, las intervenciones no mejoran la validación: `r sprintf("%.4f", v[["SARIMA d=1 + outliers"]])` con ellas y
+`r sprintf("%.4f", v[["SARIMA d=1"]])` sin ellas, casi un empate. Se conserva la versión con intervenciones porque describe mejor el
+entrenamiento y normaliza los residuales. Esta decisión se fijó antes de ver la prueba y las dos versiones se reportan.
+
+# Comparación final
+
+Con todo ya decidido, se abre la prueba.
+
+```{r prueba}
+pron <- rbind(pron, ingenuos(y, "Prueba"), correr("Prueba"),
+              do.call(rbind, lapply(names(ml), function(n) rodar_ml(n, ml[[n]], y, "Prueba"))))
+stopifnot(all(table(pron$modelo, pron$conjunto) == 31 * H), !anyNA(pron))
+```
+
+## Todos los horizontes
+
+```{r global, fig.height=5}
+tabla(tabla_global(pron, "Validación"), caption = "Validación (2019-2021), h = 1 a 6")
+tabla(tabla_global(pron, "Prueba"), caption = "Prueba (2022-2024), h = 1 a 6")
+graf_barras(pron, "Validación") + graf_barras(pron, "Prueba")
+```
+
+RECM_log y MAE_log están en escala log. RECM_nivel y MAE_nivel están en µg/m³ y MAPE en %, los tres con corrección de sesgo.
+
+## Por horizonte
+
+```{r horizonte, results='asis'}
+medidas <- c(RECM_log = "RECM en log", RECM_nivel = "RECM en niveles (µg/m³)",
+             MAE_nivel = "MAE en niveles (µg/m³)", MAPE = "MAPE (%)")
+for (conj in c("Validación", "Prueba")) for (med in names(medidas)) {
+  print(tabla(tabla_horizonte(pron, conj, med), if (med == "RECM_log") 3 else 2,
+              caption = paste0(conj, ": ", medidas[[med]])))
+  cat("\n")
+}
+```
+
+```{r graf-horizonte, fig.height=5}
+graf_horizonte(pron, "Validación", sarima_final) + graf_horizonte(pron, "Prueba", sarima_final) +
+  plot_layout(guides = "collect") & theme(legend.position = "top")
+graf_prediccion(pron, "Validación", 1, sarima_final)
+graf_prediccion(pron, "Prueba", 1, sarima_final)
+graf_prediccion(pron, "Prueba", 6, sarima_final)
+```
+
+## Diebold-Mariano
+
+Pérdida cuadrática en log, varianza de Bartlett con h − 1 rezagos y corrección de Harvey. DM negativo favorece al modelo de la
+fila. La fila "1 a 6" usa la pérdida media de los 6 horizontes de cada origen.
+
+```{r dm, results='asis'}
+refs <- c("Ingenuo estacional", "Persistencia")
+dms <- do.call(rbind, lapply(c("Validación", "Prueba"), function(conj)
+  do.call(rbind, lapply(refs, function(r) cbind(Conjunto = conj, tabla_dm(pron, conj, r))))))
+for (conj in c("Validación", "Prueba")) for (r in refs) {
+  print(tabla(dms[dms$Conjunto == conj & dms$Rival == r & dms$h == "1 a 6", c("Modelo", "h", "DM", "p_valor", "Mejor")],
+              caption = paste0(conj, ": frente a ", r)))
+  cat("\n")
+}
+```
+
+```{r dm-h, results='asis'}
+for (conj in c("Validación", "Prueba")) for (r in refs) {
+  s <- dms[dms$Conjunto == conj & dms$Rival == r & dms$h != "1 a 6", ]
+  m <- tapply(sprintf("%.2f (%.3f)", s$DM, s$p_valor), list(s$Modelo, paste0("h=", s$h)), identity)
+  print(knitr::kable(m, caption = paste0(conj, ", por horizonte, frente a ", r, ": DM (p-valor)")))
+  cat("\n")
+}
+```
+
+Son muchas pruebas con 31 orígenes cada una: un p-valor aislado cercano a 0.05 es evidencia débil.
+
+```{r dm-sarima}
+dm_ml <- tabla_dm(pron[pron$modelo %in% c(sarima_final, names(ml)), ], "Prueba", sarima_final, 0)
+tabla(dm_ml, caption = "Prueba: aprendizaje automático frente al SARIMA final")
+```
+
+## Costo computacional
+
+```{r costo}
+final <- modelos_s[[sarima_final]]
+o1 <- ordenes(final$m)
+t_uno <- system.time(ajustar(y_ent, o1$orden, o1$est, regresoras(final$out$mo, FIN_ENTRENA)))[[3]]
+costo <- data.frame(
+  Modelo = c(sarima_final, names(ml)),
+  Parámetros = c(length(coef(final$m)), arbol$parametros, 5 * sapply(redes, `[[`, "parametros")),
+  Búsqueda = c(sprintf("%d modelos + outliers", n_sarima),
+               paste(tabla_ml$Combinaciones, c("combinaciones", "combinaciones x 5 semillas", "combinaciones x 5 semillas"))),
+  t_búsqueda_s = c(t_sarima + t_out, tabla_ml$t_búsqueda_s), t_modelo_s = c(t_uno, tabla_ml$t_modelo_s))
+for (conj in c("Validación", "Prueba")) {
+  g <- tabla_global(pron, conj)
+  costo[[paste0("RECM_log_", tolower(conj))]] <- g$RECM_log[match(costo$Modelo, g$modelo)]
+}
+tabla(costo)
+```
+
+Los parámetros de las redes suman las 5 semillas, los del SARIMA incluyen las intervenciones y los del árbol son hojas. Los
+tiempos son de un solo portátil y sirven para comparar órdenes de magnitud.
+
+## Lectura de los resultados
+
+- **El SARIMA elegido supera a las redes en la prueba.** Su RECM en log es 0.155, frente a 0.187 del árbol, 0.188 de la MLP y 0.196
+  de la LSTM. La diferencia es significativa frente a la MLP (p = 0.011) y la LSTM (p = 0.027), pero no frente al árbol
+  (p = 0.139).
+- **Frente al ingenuo estacional la ventaja es limitada.** El SARIMA elegido baja el RECM de 0.181 a 0.155, pero en el conjunto de los 6
+  horizontes no es significativa (p = 0.229); solo lo es a h = 1. Árbol, MLP y LSTM no mejoran al ingenuo estacional en la prueba.
+- **La validación no escogió el mejor modelo de la prueba.** El SARIMA con d = 0 y sin intervenciones tiene el menor error (0.134) y es el
+  único que supera al ingenuo estacional en los 6 horizontes juntos (p = 0.019). No se cambia la elección, porque sería usar la
+  prueba para escoger. La validación cae en el escalón de 2019-2020, que favorece a d = 1; en 2022-2024 el nivel volvió a
+  acercarse a la tendencia de 2007-2018, que favorece a d = 0, como indicaban las pruebas de raíz unitaria.
+- **Las intervenciones no mejoran el pronóstico en la prueba.** Con d = 0 el error sube de 0.134 a 0.142 y con d = 1 casi no
+  cambia. Sirven para describir el entrenamiento y normalizar los residuales.
+- **Las redes no generalizan.** La LSTM es la mejor de las tres en validación (0.171) y la peor en la prueba (0.196). Con 115
+  ventanas y cientos o miles de parámetros es un resultado esperable.
+- **La estacionalidad es lo que más importa.** ARIMA y persistencia, que no la modelan, tienen errores cercanos al doble.
+- **Costo.** La búsqueda del SARIMA tarda segundos y usa 5 coeficientes; la de las redes tarda entre 5 y 8 minutos y usa miles de
+  parámetros, con más error.
+
+# Pronóstico final
+
+SARIMA final, 12 meses después de `r mes_txt(FIN_PRUEBA)`. Los parámetros siguen siendo los estimados con `r mes_txt(1)` a
+`r mes_txt(FIN_ENTRENA)` (n = `r FIN_ENTRENA`); los datos de 2019 a 2024 solo actualizan el estado del modelo.
+
+```{r regresoras-futuras}
+Rf <- regresoras(final$out$mo, FIN_PRUEBA + 12, final$out$delta)
+signif(Rf[FIN_PRUEBA + c(1, 2, 12), , drop = FALSE], 2)
+```
+
+Las intervenciones futuras siguen la regla LS = 1, TC = δ^k (k = meses desde el outlier) y AO = 0. En este modelo no quedó
+ningún LS y el último outlier es de 2016, así que su efecto en 2025 es prácticamente cero.
+
+```{r futuro}
+futuro <- pronosticar(final$m, y, FIN_PRUEBA, 12, final$out)
+tabla(transform(futuro[, c("fecha", "h", "media", "mediana", "li80", "ls80", "li95", "ls95")],
+                fecha = format(fecha, "%Y-%m")), 2)
+graf_futuro(d, futuro)
+```
+
+`media` es el pronóstico con corrección de sesgo, `exp(mu + sigma²/2)`, y `mediana` es `exp(mu)`. Los primeros 6 meses según cada modelo:
+
+```{r futuro-ml}
+futuro6 <- data.frame(Mes = format(futuro$fecha[1:H], "%Y-%m"), SARIMA = futuro$media[1:H],
+                      sapply(ml, pronosticar_ml, y = y, origen = FIN_PRUEBA), check.names = FALSE)
+tabla(futuro6, 2)
+```
+
+```{r guardar, include=FALSE}
+saveRDS(list(pron = pron, modelos_s = modelos_s, sarima_final = sarima_final, raiz_u = raiz_u,
+             busquedas = list(`D = 0` = b_D0$tabla, ARMA = b_arma$tabla, ARIMA = b_arima$tabla,
+                              `SARIMA d = 0` = b_s0$tabla, `SARIMA d = 1` = b_s1$tabla),
+             arbol = arbol, tabla_ml = tabla_ml, dms = dms, costo = costo, futuro = futuro,
+             futuro6 = futuro6),
+        file.path(raiz, "data", "resultados.rds"))
+```
+
+# Supuestos y límites
+
+- **Parámetros de 2018.** Por la regla de no estimar con validación ni prueba, ningún modelo aprende el escalón de 2019-2020.
+- **Intervenciones solo hasta 2018.** Lo atípico de 2020 no se modela y entra completo en el error de validación.
+- **Corrección de sesgo en aprendizaje automático.** Usa errores de entrenamiento, que subestiman la varianza si el modelo
+  sobreajusta.
+- **Intervalos del SARIMA.** Suponen normalidad y no incluyen la incertidumbre de los parámetros.
+
+```{r sesion}
+R.version.string
+sapply(c("forecast", "tsoutliers", "urca", "tseries", "lmtest", "rpart", "ggplot2"),
+       function(p) as.character(packageVersion(p)))
+```
