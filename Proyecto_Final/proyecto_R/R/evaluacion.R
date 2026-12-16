@@ -47,31 +47,16 @@ tabla_horizonte <- function(p, conj, medida = "RECM_log") {
   data.frame(Modelo = rownames(ancho), ancho, check.names = FALSE, row.names = NULL)
 }
 
-# Diebold-Mariano con varianza de Bartlett (h-1 rezagos) y corrección de Harvey,
-# igual a forecast::dm.test. `dif` es la diferencia de pérdidas ordenada por origen.
-dm <- function(dif, h) {
-  n <- length(dif); d <- dif - mean(dif)
-  g <- sapply(0:(h - 1), function(k) sum(d[(1 + k):n] * d[1:(n - k)]) / n)
-  v <- (g[1] + 2 * sum((1 - seq_len(h - 1) / h) * g[-1])) / n
-  est <- mean(dif) / sqrt(v) * sqrt((n + 1 - 2 * h + h * (h - 1) / n) / n)
-  c(DM = est, p = 2 * pt(-abs(est), n - 1))
-}
-
-# Error cuadrático en log. h = 0: promedio de los H horizontes de cada origen.
-tabla_dm <- function(p, conj, rival, horizontes = 0:H) {
+# Comparación por horizonte, en log. Con e(t,h) = log y(t+h) - pronóstico desde el origen t:
+#   ECM(h) = promedio de e(t,h)^2     MAE(h) = promedio de |e(t,h)|
+# sobre los orígenes del rolling. Filas ordenadas por el promedio de los H horizontes.
+tabla_ecm_mae <- function(p, conj, medida = c("ECM", "MAE")) {
+  medida <- match.arg(medida)
   p <- p[p$conjunto == conj, ]
-  p$e2 <- (p$real_log - p$mu)^2
-  perdida <- function(m, h) {
-    d <- p[p$modelo == m & (h == 0 | p$h == h), ]
-    as.numeric(tapply(d$e2, d$origen, mean))
-  }
-  r <- do.call(rbind, lapply(setdiff(unique(p$modelo), rival), function(m)
-    do.call(rbind, lapply(horizontes, function(h) {
-      x <- dm(perdida(m, h) - perdida(rival, h), if (h == 0) H else h)
-      data.frame(Modelo = m, Rival = rival, h = if (h == 0) "1 a 6" else as.character(h),
-                 DM = x[["DM"]], p_valor = x[["p"]],
-                 Mejor = if (x[["p"]] >= 0.05) "sin diferencia" else if (x[["DM"]] < 0) m else rival)
-    }))))
-  rownames(r) <- NULL
-  r
+  e <- p$real_log - p$mu
+  t <- tapply(if (medida == "ECM") e^2 else abs(e), list(p$modelo, p$h), mean)
+  colnames(t) <- paste0("h=", colnames(t))
+  t <- cbind(t, Promedio = rowMeans(t))
+  t <- t[order(t[, "Promedio"]), ]
+  data.frame(Modelo = rownames(t), t, check.names = FALSE, row.names = NULL)
 }

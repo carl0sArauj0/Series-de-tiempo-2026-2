@@ -1,6 +1,7 @@
-# Aprendizaje supervisado. Los tres modelos comparten entradas, salidas y estrategia:
+# Aprendizaje supervisado. Los tres modelos comparten entradas y salidas:
 #   z[t] = log(PM10[t]) - log(PM10[t-12])          (la diferencia estacional del SARIMA)
-#   entrada: z[o-11], ..., z[o]    salida: z[o+1], ..., z[o+6]   (pronóstico directo)
+#   entrada: z[o-11], ..., z[o]    salida: z[o+1], ..., z[o+6]
+#   árbol: directo (un modelo por h)    MLP y LSTM: MIMO (un modelo con 6 salidas)
 #   log(PM10)[o+h] = log(PM10)[o+h-12] + z[o+h]    (h <= 6 < 12: siempre hay dato observado)
 
 ventanas <- function(y, oris) {

@@ -214,6 +214,17 @@ tab <- function(x, dig = 3, fila = NULL, columna = NULL) {
   if (!is.null(columna)) t <- DT::formatStyle(t, columna, backgroundColor = RESALTE, fontWeight = "600")
   t
 }
+
+# Tabla de ECM o MAE por horizonte con el menor valor de cada columna resaltado
+tab_min <- function(t) {
+  x <- tab(t, 4)
+  for (k in names(t)[-1]) {
+    corte <- mean(sort(t[[k]])[1:2])     # entre el menor y el segundo
+    x <- DT::formatStyle(x, k, fontWeight = DT::styleInterval(corte, c("700", "400")),
+                         backgroundColor = DT::styleInterval(corte, c(RESALTE, "transparent")))
+  }
+  x
+}
 salida_tab <- function(id) DT::DTOutput(id, fill = FALSE)
 
 # ---- Piezas de la interfaz --------------------------------------------------------
@@ -229,10 +240,7 @@ pestana <- function(titulo, icono, barra, ...)
   nav_panel(titulo, icon = bs_icon(icono), layout_sidebar(sidebar = barra, fillable = FALSE, ...))
 hallazgo <- function(icono, ...) div(class = "hallazgo", bs_icon(icono), div(...))
 
-dm_de <- function(m, rival, conj = "Prueba", h = "1 a 6")
-  res$dms[res$dms$Modelo == m & res$dms$Rival == rival & res$dms$Conjunto == conj & res$dms$h == h, ]
 mejor_pru <- g_pru$modelo[1]
-p_ing <- dm_de(ELEGIDO, "Ingenuo estacional")$p_valor
 media_anual <- tapply(d$pm10, format(d$fecha, "%Y"), mean)
 ajuste_ele <- res$modelos_s[[ELEGIDO]]$m
 
@@ -264,8 +272,9 @@ ui <- page_navbar(
                                    error_de(g_pru, ELEGIDO), error_de(g_pru, "MLP"), error_de(g_pru, "LSTM"))),
         hallazgo("exclamation-triangle", sprintf("El menor error de la prueba es de %s (%.3f). La elección no se cambió, porque sería usar la prueba para escoger.",
                                                  mejor_pru, g_pru$RECM_log[1])),
-        hallazgo("activity", sprintf("Frente al ingenuo estacional (%.3f), la ventaja del modelo elegido no es significativa en los 6 horizontes juntos (%s).",
-                                     error_de(g_pru, "Ingenuo estacional"), texto_p(p_ing))),
+        hallazgo("activity", sprintf("Frente al ingenuo estacional, el modelo elegido baja el RECM de %.3f a %.3f y el MAE de %.3f a %.3f, en log.",
+                                     error_de(g_pru, "Ingenuo estacional"), error_de(g_pru, ELEGIDO),
+                                     error_de(g_pru, "Ingenuo estacional", "MAE_log"), error_de(g_pru, ELEGIDO, "MAE_log"))),
         hallazgo("arrow-down-right", sprintf("La media anual bajó de %.0f µg/m³ en 2007 a %.0f en 2024 y se aplana desde 2020.",
                                              media_anual[["2007"]], media_anual[["2024"]])),
         hallazgo("stopwatch", sprintf("Buscar el SARIMA tomó %.0f s; la MLP, %.1f min, y la LSTM, %.1f min.",
@@ -304,7 +313,7 @@ ui <- page_navbar(
       selectInput("ml_mod", "Modelo", names(ml)),
       radioButtons("ml_conj", "Conjunto", CONJ),
       sliderInput("ml_h", "Horizonte h (meses)", 1, H, 1, step = 1, ticks = FALSE),
-      div(class = "ayuda", "Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6, directa. ",
+      div(class = "ayuda", "Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6. El árbol es directo (un modelo por h); la MLP y la LSTM son MIMO (un modelo con 6 salidas). ",
           "Se entrenó solo con 2007-2018 y la validación escogió los hiperparámetros.")),
     uiOutput("ml_cifras"),
     tarjeta("Pronóstico con origen rodante", grafico("g_ml", 380), nota_ = textOutput("n_ml")),
@@ -352,8 +361,6 @@ ui <- page_navbar(
       radioButtons("c_conj", "Conjunto", CONJ, "Prueba"),
       selectInput("c_med", "Medida", MEDIDAS),
       sliderInput("c_h", "Horizonte del gráfico de pronósticos", 1, H, 1, step = 1, ticks = FALSE),
-      selectInput("c_riv", "Diebold-Mariano frente a", c("Ingenuo estacional", "Persistencia")),
-      selectInput("c_dmh", "Horizonte de Diebold-Mariano", c("1 a 6", 1:H)),
       div(class = "ayuda", "En las tablas se resalta el modelo con menor error. En los gráficos de líneas, SARIMA es ", strong(ELEGIDO, .noWS = "after"), ".")),
     uiOutput("c_cifras"),
     navset_underline(id = "c_tab",
@@ -368,8 +375,12 @@ ui <- page_navbar(
         tarjeta("Observado y pronosticado", grafico("g_comp", 420), nota_ = textOutput("n_comp")),
         tarjeta("Próximos 6 meses según cada modelo (µg/m³)", salida_tab("t_f6"),
                 nota_ = "Pronóstico desde diciembre de 2024. Se resalta la columna del SARIMA elegido, el de menor error de prueba entre estos cuatro.")),
-      nav_panel("Diebold-Mariano",
-        tarjeta("Prueba de Diebold-Mariano", salida_tab("t_dm"), nota_ = textOutput("n_dm"))),
+      nav_panel("ECM y MAE",
+        tarjeta("ECM y MAE contra h, en log", grafico("g_ecm", 480), nota_ = textOutput("n_ecm")),
+        tarjeta("ECM por horizonte, en log", salida_tab("t_ecm"),
+                nota_ = "Promedio de e²(t,h) sobre los 31 orígenes del rolling. Se resalta el menor valor de cada columna. La raíz del promedio es el RECM en log."),
+        tarjeta("MAE por horizonte, en log", salida_tab("t_mae"),
+                nota_ = "Promedio de |e(t,h)| sobre los 31 orígenes del rolling. Se resalta el menor valor de cada columna.")),
       nav_panel("Costo computacional",
         tarjeta("Costo y error", salida_tab("t_costo"),
                 nota_ = "Se resalta el de menor error de prueba entre los cuatro. Los parámetros de las redes suman 5 semillas y los del árbol son hojas. Los tiempos son de un solo portátil.")))),
@@ -570,25 +581,25 @@ server <- function(input, output, session) {
     sprintf("A h = %d, el menor RECM en log entre estos cuatro es de %s (%.3f). El mayor error del SARIMA elegido es en %s: %.1f observado y %.1f pronosticado.",
             input$c_h, m$modelo[which.min(m$RECM_log)], min(m$RECM_log), format(e$fecha[k], "%Y-%m"), e$real[k], e$pred[k])
   })
-  dm_t <- reactive(res$dms[res$dms$Conjunto == input$c_conj & res$dms$Rival == input$c_riv & res$dms$h == input$c_dmh, ])
-  output$t_dm <- DT::renderDT({
-    t <- dm_t()[order(dm_t()$DM), ]
-    gana <- t$Modelo[t$Mejor == t$Modelo]
-    tab(t[, c("Modelo", "h", "DM", "p_valor", "Mejor")], fila = if (length(gana)) gana)
+  t_em <- reactive(list(ECM = tabla_ecm_mae(res$pron, input$c_conj, "ECM"), MAE = tabla_ecm_mae(res$pron, input$c_conj, "MAE")))
+  output$t_ecm <- DT::renderDT(tab_min(t_em()$ECM))
+  output$t_mae <- DT::renderDT(tab_min(t_em()$MAE))
+  output$g_ecm <- renderPlotly({
+    modo(osc())      # los colores dependen del modo, así que se fijan antes de armar el gráfico
+    vestir(graf_ecm_mae(res$pron, input$c_conj, setNames(P$modelos[familia(MODELOS)], MODELOS)),
+           formato = ".4f", arriba = 100) |>
+      plotly::layout(legend = list(xanchor = "left"))
   })
-  output$n_dm <- renderText({
-    rival <- c(`Ingenuo estacional` = "el ingenuo estacional", Persistencia = "la persistencia")[[input$c_riv]]
-    gana <- dm_t()$Modelo[dm_t()$Mejor == dm_t()$Modelo]
-    paste0("Un valor negativo favorece al modelo de la fila. ",
-           if (length(gana)) paste0("Son significativamente mejores que ", rival, " al 5 % (en resalte): ", enumerar(gana), ".") else
-             paste0("Ningún modelo es significativamente mejor que ", rival, " al 5 %."),
-           " Son muchas pruebas con 31 orígenes: un p-valor cercano a 0.05 es evidencia débil.")
+  output$n_ecm <- renderText({
+    f <- function(t) sprintf("%s (%.4f; SARIMA elegido: %.4f)", t$Modelo[1], t$Promedio[1], t$Promedio[t$Modelo == ELEGIDO])
+    sprintf("Menor promedio de h = 1 a 6. ECM: %s. MAE: %s. Las variantes del SARIMA comparten color y cambian de trazo.",
+            f(t_em()$ECM), f(t_em()$MAE))
   })
   output$t_costo <- DT::renderDT(tab(res$costo, fila = res$costo$Modelo[which.min(res$costo$RECM_log_prueba)]))
   output$t_f6 <- DT::renderDT(tab(res$futuro6, 2, columna = "SARIMA"))
 
   # Un texto vacío mide cero y Shiny lo toma por oculto: sin esto algunas notas no se calculan
-  for (n in c("n_acf", "n_ml", "n_coef", "n_diag", "n_racf", "n_cusum", "tit_fut", "n_bar", "n_hor", "n_comp", "n_dm"))
+  for (n in c("n_acf", "n_ml", "n_coef", "n_diag", "n_racf", "n_cusum", "tit_fut", "n_bar", "n_hor", "n_comp", "n_ecm"))
     outputOptions(output, n, suspendWhenHidden = FALSE)
 }
 

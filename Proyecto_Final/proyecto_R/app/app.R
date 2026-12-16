@@ -30,6 +30,16 @@ tab <- function(x, dig = 3) {
 # El título va en la tarjeta o en los controles, para que no choque con la leyenda
 interactivo <- function(g) ggplotly(g + ggplot2::ggtitle(NULL)) |>
   layout(hovermode = "x unified", legend = list(orientation = "h", y = 1.15, title = list(text = "")))
+# Tabla de ECM o MAE por horizonte con el menor valor de cada columna resaltado
+tab_min <- function(t) {
+  x <- tab(t, 4)
+  for (k in names(t)[-1]) {
+    corte <- mean(sort(t[[k]])[1:2])     # entre el menor y el segundo
+    x <- DT::formatStyle(x, k, fontWeight = DT::styleInterval(corte, c("bold", "normal")),
+                         backgroundColor = DT::styleInterval(corte, c("#cce3fd", "transparent")))
+  }
+  x
+}
 tarjeta <- function(titulo, ..., alto = NULL) card(card_header(titulo), ..., full_screen = TRUE, min_height = alto)
 
 ui <- page_navbar(
@@ -55,7 +65,7 @@ ui <- page_navbar(
     tarjeta("Partición", tableOutput("t_part"))),
 
   nav_panel("Aprendizaje automático",
-    p("Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6, directa. ",
+    p("Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6 (árbol directo, un modelo por h; MLP y LSTM MIMO, un modelo con 6 salidas). ",
       "Los modelos se entrenaron solo con 2007-2018; la validación escogió los hiperparámetros."),
     tarjeta("Modelos elegidos", DT::DTOutput("t_ml")),
     layout_columns(fill = FALSE,
@@ -89,11 +99,9 @@ ui <- page_navbar(
     layout_columns(tarjeta("Error global", plotOutput("g_bar")), tarjeta("Error por horizonte", plotlyOutput("g_hor"))),
     tarjeta("Medida elegida, por horizonte", DT::DTOutput("t_hor")),
     tarjeta("Pronósticos", plotlyOutput("g_comp")),
-    tarjeta("Diebold-Mariano (pérdida cuadrática en log; negativo favorece al modelo)",
-            layout_columns(fill = FALSE,
-              selectInput("c_riv", "Frente a", c("Ingenuo estacional", "Persistencia")),
-              selectInput("c_dmh", "Horizonte", c("1 a 6", 1:H))),
-            DT::DTOutput("t_dm")),
+    tarjeta("ECM por horizonte, en log (promedio de e² sobre los 31 orígenes)", DT::DTOutput("t_ecm")),
+    tarjeta("MAE por horizonte, en log (promedio de |e| sobre los 31 orígenes)", DT::DTOutput("t_mae")),
+    tarjeta("ECM y MAE contra h", plotlyOutput("g_ecm", height = 460)),
     tarjeta("Costo computacional", DT::DTOutput("t_costo")),
     tarjeta("Pronóstico de los próximos 6 meses (µg/m³)", DT::DTOutput("t_f6")))
 )
@@ -143,8 +151,9 @@ server <- function(input, output, session) {
   output$g_hor <- renderPlotly(interactivo(graf_horizonte(res$pron, input$c_conj, res$sarima_final, input$c_med)))
   output$t_hor <- DT::renderDT(tab(tabla_horizonte(res$pron, input$c_conj, input$c_med)))
   output$g_comp <- renderPlotly(interactivo(graf_prediccion(res$pron, input$c_conj, input$c_h, res$sarima_final)))
-  output$t_dm <- DT::renderDT(tab(res$dms[res$dms$Conjunto == input$c_conj & res$dms$Rival == input$c_riv &
-                                            res$dms$h == input$c_dmh, c("Modelo", "h", "DM", "p_valor", "Mejor")]))
+  output$t_ecm <- DT::renderDT(tab_min(tabla_ecm_mae(res$pron, input$c_conj, "ECM")))
+  output$t_mae <- DT::renderDT(tab_min(tabla_ecm_mae(res$pron, input$c_conj, "MAE")))
+  output$g_ecm <- renderPlotly(interactivo(graf_ecm_mae(res$pron, input$c_conj)))
   output$t_costo <- DT::renderDT(tab(res$costo))
   output$t_f6 <- DT::renderDT(tab(res$futuro6, 2))
 }

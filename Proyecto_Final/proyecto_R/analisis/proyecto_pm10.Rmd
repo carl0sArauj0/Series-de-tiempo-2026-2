@@ -52,7 +52,8 @@ los 6 meses de cada uno caen completos dentro del conjunto.
 
 - **Parámetros fijos.** Todos los modelos se estiman una sola vez, con 2007-01 a 2018-12. Al mover el origen, los datos
   nuevos entran solo como rezagos observados; nada se reestima.
-- **SARIMA:** multipaso **recursivo**. **Árbol, MLP y LSTM:** **directo**, una salida por cada h.
+- **SARIMA:** multipaso **recursivo**. **Árbol:** **directo**, un modelo por cada h. **MLP y LSTM:** **MIMO**, un solo modelo
+  con 6 salidas, una por cada h.
 - **Validación:** escoge hiperparámetros, época de parada de las redes y variante del SARIMA. **Prueba:** solo reporte.
 - **Error en log:** `log(y) - mu`, comparable entre modelos. **Error en niveles:** usa el pronóstico `exp(mu + sigma²/2)`.
   Sigma es la desviación del pronóstico a h pasos; en los SARIMA sale del modelo y en los demás, de los errores de
@@ -113,7 +114,8 @@ diciembre. El monthplot muestra que todos los meses bajan a lo largo de los año
 
 Los tres modelos reciben la misma entrada: los 12 últimos valores de la diferencia estacional
 `z[t] = log(y[t]) - log(y[t-12])`, la misma D = 1 que se usa en el SARIMA. Cada ventana resume 24 meses de log(PM10). La salida son los 6
-meses siguientes (directo) y se vuelve a log sumando el valor observado un año antes. Trabajar con `z` evita que el árbol
+meses siguientes: el árbol los pronostica de forma directa (un modelo por h) y la MLP y la LSTM son MIMO (un modelo con 6
+salidas). El pronóstico se vuelve a log sumando el valor observado un año antes. Trabajar con `z` evita que el árbol
 tenga que extrapolar la tendencia.
 
 ```{r ventanas}
@@ -424,37 +426,33 @@ graf_prediccion(pron, "Prueba", 1, sarima_final)
 graf_prediccion(pron, "Prueba", 6, sarima_final)
 ```
 
-## Diebold-Mariano
+## Comparación por horizonte (ECM y MAE)
 
-Pérdida cuadrática en log, varianza de Bartlett con h − 1 rezagos y corrección de Harvey. DM negativo favorece al modelo de la
-fila. La fila "1 a 6" usa la pérdida media de los 6 horizontes de cada origen.
+El ECM y el MAE de cada h se estiman como el promedio de e²(t,h) y de |e(t,h)| sobre los `r length(origenes("Prueba"))` orígenes *t* del rolling, con
+e(t,h) = log y(t+h) − pronóstico hecho en t. En negrilla, el menor valor de cada columna.
 
-```{r dm, results='asis'}
-refs <- c("Ingenuo estacional", "Persistencia")
-dms <- do.call(rbind, lapply(c("Validación", "Prueba"), function(conj)
-  do.call(rbind, lapply(refs, function(r) cbind(Conjunto = conj, tabla_dm(pron, conj, r))))))
-for (conj in c("Validación", "Prueba")) for (r in refs) {
-  print(tabla(dms[dms$Conjunto == conj & dms$Rival == r & dms$h == "1 a 6", c("Modelo", "h", "DM", "p_valor", "Mejor")],
-              caption = paste0(conj, ": frente a ", r)))
+```{r ecm-mae, results='asis'}
+negrilla_min <- function(t, dig = 4) {
+  t[-1] <- lapply(t[-1], function(v) {
+    s <- sprintf(paste0("%.", dig, "f"), v)
+    ifelse(v == min(v), paste0("**", s, "**"), s)
+  })
+  names(t)[names(t) == "Promedio"] <- "Promedio 1 a 6"
+  t
+}
+for (conj in c("Validación", "Prueba")) for (med in c("ECM", "MAE")) {
+  print(knitr::kable(negrilla_min(tabla_ecm_mae(pron, conj, med)), align = c("l", rep("r", H + 1)),
+                     caption = paste0(conj, ": ", med, " en log por horizonte")))
   cat("\n")
 }
 ```
 
-```{r dm-h, results='asis'}
-for (conj in c("Validación", "Prueba")) for (r in refs) {
-  s <- dms[dms$Conjunto == conj & dms$Rival == r & dms$h != "1 a 6", ]
-  m <- tapply(sprintf("%.2f (%.3f)", s$DM, s$p_valor), list(s$Modelo, paste0("h=", s$h)), identity)
-  print(knitr::kable(m, caption = paste0(conj, ", por horizonte, frente a ", r, ": DM (p-valor)")))
-  cat("\n")
-}
+```{r graf-ecm-mae, fig.height=5.5}
+graf_ecm_mae(pron, "Validación")
+graf_ecm_mae(pron, "Prueba")
 ```
 
-Son muchas pruebas con 31 orígenes cada una: un p-valor aislado cercano a 0.05 es evidencia débil.
-
-```{r dm-sarima}
-dm_ml <- tabla_dm(pron[pron$modelo %in% c(sarima_final, names(ml)), ], "Prueba", sarima_final, 0)
-tabla(dm_ml, caption = "Prueba: aprendizaje automático frente al SARIMA final")
-```
+La raíz del ECM promedio es el RECM en log de las tablas anteriores.
 
 ## Costo computacional
 
@@ -480,21 +478,41 @@ tiempos son de un solo portátil y sirven para comparar órdenes de magnitud.
 
 ## Lectura de los resultados
 
-- **El SARIMA elegido supera a las redes en la prueba.** Su RECM en log es 0.155, frente a 0.187 del árbol, 0.188 de la MLP y 0.196
-  de la LSTM. La diferencia es significativa frente a la MLP (p = 0.011) y la LSTM (p = 0.027), pero no frente al árbol
-  (p = 0.139).
-- **Frente al ingenuo estacional la ventaja es limitada.** El SARIMA elegido baja el RECM de 0.181 a 0.155, pero en el conjunto de los 6
-  horizontes no es significativa (p = 0.229); solo lo es a h = 1. Árbol, MLP y LSTM no mejoran al ingenuo estacional en la prueba.
-- **La validación no escogió el mejor modelo de la prueba.** El SARIMA con d = 0 y sin intervenciones tiene el menor error (0.134) y es el
-  único que supera al ingenuo estacional en los 6 horizontes juntos (p = 0.019). No se cambia la elección, porque sería usar la
-  prueba para escoger. La validación cae en el escalón de 2019-2020, que favorece a d = 1; en 2022-2024 el nivel volvió a
-  acercarse a la tendencia de 2007-2018, que favorece a d = 0, como indicaban las pruebas de raíz unitaria.
-- **Las intervenciones no mejoran el pronóstico en la prueba.** Con d = 0 el error sube de 0.134 a 0.142 y con d = 1 casi no
-  cambia. Sirven para describir el entrenamiento y normalizar los residuales.
-- **Las redes no generalizan.** La LSTM es la mejor de las tres en validación (0.171) y la peor en la prueba (0.196). Con 115
-  ventanas y cientos o miles de parámetros es un resultado esperable.
-- **La estacionalidad es lo que más importa.** ARIMA y persistencia, que no la modelan, tienen errores cercanos al doble.
-- **Costo.** La búsqueda del SARIMA tarda segundos y usa 5 coeficientes; la de las redes tarda entre 5 y 8 minutos y usa miles de
+```{r lectura, include=FALSE}
+g_v <- tabla_global(pron, "Validación")
+g_p <- tabla_global(pron, "Prueba")
+ecm_p <- tabla_ecm_mae(pron, "Prueba", "ECM")
+mae_p <- tabla_ecm_mae(pron, "Prueba", "MAE")
+recm <- function(m, g = g_p) sprintf("%.3f", g$RECM_log[g$modelo == m])
+mae <- function(m, h = "Promedio") sprintf("%.3f", mae_p[[h]][mae_p$Modelo == m])
+ecm <- function(m, h = "Promedio") sprintf("%.4f", ecm_p[[h]][ecm_p$Modelo == m])
+baja <- function(m, ref, h = "Promedio") {
+  e <- ecm_p[[h]]
+  sprintf("%.0f %%", 100 * (1 - e[ecm_p$Modelo == m] / e[ecm_p$Modelo == ref]))
+}
+SF <- sarima_final; IE <- "Ingenuo estacional"
+s0 <- "SARIMA d=0"; s0o <- "SARIMA d=0 + outliers"; s1 <- "SARIMA d=1"
+```
+
+Se comparan los valores de ECM, RECM y MAE en log. La comparación es descriptiva: resume los `r length(origenes("Prueba"))` orígenes de cada conjunto.
+
+- **El SARIMA elegido tiene menor error que el árbol y las redes en la prueba.** Su ECM promedio es `r ecm(SF)`, frente a `r ecm("Árbol")` del
+  árbol, `r ecm("MLP")` de la MLP y `r ecm("LSTM")` de la LSTM. En RECM son `r recm(SF)`, `r recm("Árbol")`, `r recm("MLP")` y `r recm("LSTM")`, y en MAE, `r mae(SF)`, `r mae("Árbol")`,
+  `r mae("MLP")` y `r mae("LSTM")`.
+- **Frente al ingenuo estacional la ventaja se reduce con el horizonte.** El SARIMA elegido baja el ECM promedio un `r baja(SF, IE)` (RECM de
+  `r recm(IE)` a `r recm(SF)`; MAE de `r mae(IE)` a `r mae(SF)`). A h = 1 la reducción del ECM es del `r baja(SF, IE, "h=1")` y a h = 6, del `r baja(SF, IE, "h=6")`. El árbol, la
+  MLP y la LSTM tienen un error promedio mayor que el del ingenuo estacional.
+- **La validación no escogió el modelo con menor error en la prueba.** El SARIMA con d = 0 y sin intervenciones tiene el menor ECM promedio
+  (`r ecm(s0)`), RECM (`r recm(s0)`) y MAE (`r mae(s0)`). No se cambia la elección, porque sería usar la prueba para escoger. La validación cae en el
+  escalón de 2019-2020, que favorece a d = 1; en 2022-2024 el nivel volvió a acercarse a la tendencia de 2007-2018, que favorece a
+  d = 0, como indicaban las pruebas de raíz unitaria.
+- **Las intervenciones no mejoran el pronóstico en la prueba.** Con d = 0 el RECM pasa de `r recm(s0)` a `r recm(s0o)` y con d = 1, de
+  `r recm(s1)` a `r recm(SF)`. Sirven para describir el entrenamiento y normalizar los residuales.
+- **Las redes no generalizan.** La LSTM tiene el menor RECM de las tres en validación (`r recm("LSTM", g_v)`) y el mayor en la prueba (`r recm("LSTM")`).
+  Con `r nrow(w$X)` ventanas y entre `r redes$MLP$parametros` y `r redes$LSTM$parametros` parámetros por red es un resultado esperable.
+- **La estacionalidad es lo que más importa.** El ARIMA y la persistencia, que no la modelan, tienen un RECM de `r recm("ARIMA")` y `r recm("Persistencia")` en la
+  prueba, cerca del doble que el ingenuo estacional.
+- **Costo.** La búsqueda del SARIMA tarda `r sprintf("%.0f", costo$t_búsqueda_s[1])` s y usa `r costo$Parámetros[1]` coeficientes; la de las redes tarda `r sprintf("%.1f", redes$MLP$t_busqueda / 60)` y `r sprintf("%.1f", redes$LSTM$t_busqueda / 60)` minutos y usa miles de
   parámetros, con más error.
 
 # Pronóstico final
@@ -529,7 +547,7 @@ tabla(futuro6, 2)
 saveRDS(list(pron = pron, modelos_s = modelos_s, sarima_final = sarima_final, raiz_u = raiz_u,
              busquedas = list(`D = 0` = b_D0$tabla, ARMA = b_arma$tabla, ARIMA = b_arima$tabla,
                               `SARIMA d = 0` = b_s0$tabla, `SARIMA d = 1` = b_s1$tabla),
-             arbol = arbol, tabla_ml = tabla_ml, dms = dms, costo = costo, futuro = futuro,
+             arbol = arbol, tabla_ml = tabla_ml, costo = costo, futuro = futuro,
              futuro6 = futuro6),
         file.path(raiz, "data", "resultados.rds"))
 ```

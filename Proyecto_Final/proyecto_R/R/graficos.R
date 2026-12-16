@@ -153,6 +153,28 @@ graf_horizonte <- function(p, conj, sarima, medida = "RECM_log") {
     labs(x = "Horizonte h (meses)", y = medida, title = paste0(conj, ": error por horizonte")) + tema()
 }
 
+# ECM y MAE contra h, una línea por modelo. Las variantes del SARIMA comparten color y
+# cambian de trazo y de símbolo.
+MODELOS <- c("SARIMA d=1 + outliers", "SARIMA d=1", "SARIMA d=0 + outliers", "SARIMA d=0", "ARMA", "ARIMA",
+             "Árbol", "MLP", "LSTM", "Ingenuo estacional", "Persistencia")
+LIN_MODELOS <- setNames(c("solid", "dashed", "dotdash", "dotted", "solid", "dashed",
+                          "solid", "solid", "solid", "dashed", "dotted"), MODELOS)
+SIM_MODELOS <- setNames(c(16, 17, 15, 18, 1, 2, 16, 16, 16, 16, 16), MODELOS)
+col_modelos <- function() setNames(c(rep(COL[["SARIMA"]], 4), "#84b9f3", "#84b9f3", COL[MODELOS[7:11]]), MODELOS)
+
+graf_ecm_mae <- function(p, conj, colores = col_modelos()) {
+  d <- do.call(rbind, lapply(c("ECM", "MAE"), function(med) {
+    t <- tabla_ecm_mae(p, conj, med)
+    data.frame(modelo = factor(rep(t$Modelo, H), MODELOS), h = rep(1:H, each = nrow(t)),
+               v = unlist(t[paste0("h=", 1:H)], use.names = FALSE), medida = med)
+  }))
+  ggplot(d, aes(h, v, color = modelo, linetype = modelo, shape = modelo)) + geom_line(linewidth = 0.7) +
+    geom_point(size = 2) + facet_wrap(~medida, scales = "free_y") + scale_color_manual(values = colores) +
+    scale_linetype_manual(values = LIN_MODELOS) + scale_shape_manual(values = SIM_MODELOS) +
+    scale_x_continuous(breaks = 1:H) + expand_limits(y = 0) +
+    labs(x = "Horizonte h (meses)", y = "Error en log", title = paste0(conj, ": ECM y MAE por horizonte")) + tema()
+}
+
 graf_barras <- function(p, conj, medida = "RECM_log") {
   r <- metricas(p[p$conjunto == conj, ])
   r$v <- r[[medida]]
