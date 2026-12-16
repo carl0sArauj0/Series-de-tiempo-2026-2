@@ -19,6 +19,7 @@ Desde `Proyecto_Final/proyecto_R`, con R 4.6:
 ```r
 source("paquetes.R")        # instala lo que falte
 shiny::runApp("app")        # usa los .rds guardados; no entrena nada
+shiny::runApp("app_v2")     # versión nueva de la app, con los mismos resultados
 rmarkdown::render("analisis/proyecto_pm10.Rmd")   # reajusta árbol y SARIMA, y rehace resultados.rds
 ```
 
