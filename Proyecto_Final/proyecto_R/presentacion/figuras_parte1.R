@@ -88,3 +88,6 @@ matplot(as.Date(paste0(fut$Mes, "-01")), as.matrix(fut[, -1]), type = "b", pch =
         main = "Pronóstico 2025: SARIMA, árbol, MLP y LSTM")
 legend("topright", names(fut)[-1], col = seq_len(ncol(fut) - 1), pch = 16, lty = 1, bty = "n")
 dev.off()
+
+# 10. Estrategias de pronóstico en validación
+ggsave("presentacion/13_estrategias.png", graf_estrategias(res$estrategias), width = 10, height = 4.5, dpi = 170)

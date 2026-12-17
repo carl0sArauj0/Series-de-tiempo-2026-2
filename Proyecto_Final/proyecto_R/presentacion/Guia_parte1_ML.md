@@ -14,12 +14,13 @@
 | 4 | Descriptivo | Distribución por mes y monthplot | 2 min |
 | 5 | Descriptivo | ACF y PACF | 3 min |
 | 6 | Descriptivo | Partición de los datos | 3 min |
-| 7 | Aprendizaje automático | Pronóstico con origen rodante | 4 min |
-| 8 | Aprendizaje automático | Modelos elegidos | 5 min |
-| 9 | Aprendizaje automático | Error por horizonte | 2 min |
-| 10 | Aprendizaje automático | Búsqueda de hiperparámetros | 2 min |
-| 11 | Aprendizaje automático | Árbol de regresión | 1 min |
-| 12 | Cierre | Entrega a la parte de SARIMA | 1 min |
+| 7 | Aprendizaje automático | Pronóstico con origen rodante | 3 min |
+| 8 | Aprendizaje automático | Estrategias de pronóstico | 2 min |
+| 9 | Aprendizaje automático | Modelos elegidos | 4 min |
+| 10 | Aprendizaje automático | Error por horizonte | 2 min |
+| 11 | Aprendizaje automático | Búsqueda de hiperparámetros | 2 min |
+| 12 | Aprendizaje automático | Árbol de regresión | 1 min |
+| 13 | Cierre | Entrega a la parte de SARIMA | 1 min |
 
 ---
 
@@ -141,7 +142,7 @@ origenes("Prueba")
 | Conjunto | Periodo | Meses | Orígenes | Uso |
 |---|---|---:|---:|---|
 | Entrenamiento | 2007-01 a 2018-12 | 144 | — | Estimar todos los modelos |
-| Validación | 2019-01 a 2021-12 | 36 | 31 | Escoger hiperparámetros y época |
+| Validación | 2019-01 a 2021-12 | 36 | 31 | Escoger estrategia, hiperparámetros y época |
 | Prueba | 2022-01 a 2024-12 | 36 | 31 | Solo reporte final |
 
 ```text
@@ -151,9 +152,9 @@ origenes("Prueba")     = 180:210
 
 **Interpretación.** Hay 144 meses de entrenamiento, 36 de validación y 36 de prueba. Un origen es el último mes que conocemos antes de pronosticar; se pronostican 6 meses y luego el origen avanza uno. Con 36 meses quedan $36-6+1=31$ orígenes por conjunto. Cada modelo hace $31 \times 6 = 186$ pronósticos por conjunto. Los parámetros se estiman una sola vez con 2007-2018; al mover el origen solo cambian los rezagos observados, no se reestiman los parámetros.
 
-**Qué decir.** “La partición es 144 / 36 / 36. El entrenamiento se usa para estimar; la validación para escoger hiperparámetros, época de parada y variante del SARIMA; la prueba solo se reporta. Un origen es el último mes conocido antes de pronosticar. Como pedimos 6 meses, con 36 meses quedan 31 orígenes. Los parámetros son fijos: no se reestima al mover el origen. El árbol es directo, un árbol por horizonte; la MLP y la LSTM son MIMO, un modelo con 6 salidas; el SARIMA es recursivo. Y una regla importante: la validación se mira para escoger; la prueba no se toca hasta el final. Si uno escoge con la prueba, está haciendo trampa.”
+**Qué decir.** “La partición es 144 / 36 / 36. El entrenamiento se usa para estimar; la validación para escoger estrategia, hiperparámetros, época de parada y variante del SARIMA; la prueba solo se reporta. Un origen es el último mes conocido antes de pronosticar. Como pedimos 6 meses, con 36 meses quedan 31 orígenes. Los parámetros son fijos: no se reestima al mover el origen. El árbol, la MLP y el SARIMA son recursivos: avanzan un mes a la vez con su propio pronóstico; la LSTM es MIMO, un modelo con 6 salidas. Y una regla importante: la validación se mira para escoger; la prueba no se toca hasta el final. Si uno escoge con la prueba, está haciendo trampa.”
 
-## 7. Aprendizaje automático: Pronóstico con origen rodante — 4 minutos
+## 7. Aprendizaje automático: Pronóstico con origen rodante — 3 minutos
 
 **Código**
 
@@ -190,11 +191,36 @@ $$
 
 ![](09_ml_prueba.png)
 
-**Interpretación.** El modelo no predice $\mu$g/m$^3$: predice $z$, la diferencia estacional en log. Para un origen $o$ recibe 12 valores pasados de $z$ y devuelve los 6 siguientes. Luego reconstruye el nivel con $\log y_{o+h} = \log y_{o+h-12} + z_{o+h}$. Como $h \le 6 < 12$, $y_{o+h-12}$ es un dato observado. Cada ventana resume 24 meses de log(PM10): 12 para los $z$ de entrada y 12 del año anterior. Hay 115 ventanas de entrenamiento. Las figuras muestran los pronósticos de los tres modelos contra el valor real; en la app se puede cambiar modelo, conjunto y horizonte.
+**Interpretación.** El modelo no predice $\mu$g/m$^3$: predice $z$, la diferencia estacional en log. Para un origen $o$ recibe 12 valores pasados de $z$ y pronostica los 6 siguientes. Luego reconstruye el nivel con $\log y_{o+h} = \log y_{o+h-12} + z_{o+h}$. Como $h \le 6 < 12$, $y_{o+h-12}$ es un dato observado. Cada ventana resume 24 meses de log(PM10): 12 para los $z$ de entrada y 12 del año anterior. Hay 115 ventanas de entrenamiento. Las figuras muestran los pronósticos de los tres modelos contra el valor real; en la app se puede cambiar modelo, conjunto y horizonte.
 
-**Qué decir.** “El aprendizaje automático aquí es aprendizaje supervisado: damos una entrada $X$ y queremos una salida $Y$. La entrada son 12 valores de $z$, la diferencia estacional de log(PM10); la salida son los 6 valores siguientes de $z$. El modelo no ve $\mu$g/m$^3$: ve cambios. Después reconstruimos el nivel sumando el log del mismo mes del año anterior, que siempre está observado porque $h \le 6$. Usamos 12 rezagos porque la estacionalidad es de 12 meses. El árbol predice cada horizonte con un árbol distinto; la MLP y la LSTM devuelven los 6 horizontes de una vez, MIMO. Hay 115 ventanas: es poco para una red, así que usamos redes pequeñas, regularización, 5 semillas y validación.”
+**Qué decir.** “El aprendizaje automático aquí es aprendizaje supervisado: damos una entrada $X$ y queremos una salida $Y$. La entrada son 12 valores de $z$, la diferencia estacional de log(PM10); la salida son los 6 valores siguientes de $z$. El modelo no ve $\mu$g/m$^3$: ve cambios. Después reconstruimos el nivel sumando el log del mismo mes del año anterior, que siempre está observado porque $h \le 6$. Usamos 12 rezagos porque la estacionalidad es de 12 meses. El árbol y la MLP predicen un mes y repiten 6 veces con su propio pronóstico; la LSTM devuelve los 6 meses de una vez. Enseguida vemos por qué. Hay 115 ventanas: es poco para una red, así que usamos redes pequeñas, regularización, 5 semillas y validación.”
 
-## 8. Aprendizaje automático: Modelos elegidos — 5 minutos
+## 8. Aprendizaje automático: Estrategias de pronóstico — 2 minutos
+
+**Código**
+
+```r
+estrategias <- comparar_estrategias(ml)
+graf_estrategias(estrategias)
+```
+
+**Salida (RECM en log de validación, $h=1$ a $6$)**
+
+| Modelo | Recursiva | Directa | MIMO | Gana |
+|---|---:|---:|---:|---|
+| Árbol | 0.1936 | 0.1946 | no aplica | Recursiva |
+| MLP | 0.1750 | 0.1789 | 0.1839 | Recursiva |
+| LSTM | 0.1735 | 0.1751 | 0.1715 | MIMO |
+
+**Figura 9.** RECM de validación por horizonte y estrategia. En color, la estrategia ganadora de cada modelo.
+
+![](13_estrategias.png)
+
+**Interpretación.** Hay tres formas de pronosticar 6 meses. La recursiva usa un modelo de una salida ($h=1$) 6 veces: cada pronóstico entra como rezago del paso siguiente. La directa entrena 6 modelos, uno por horizonte. La MIMO entrena un solo modelo con 6 salidas. Las tres usan las mismas ventanas, la misma malla y las mismas 5 semillas, y la validación escoge una para cada modelo. El árbol no tiene MIMO porque `rpart` ajusta una sola variable de respuesta. Las diferencias son pequeñas, sobre todo en el árbol (0.1936 frente a 0.1946).
+
+**Qué decir.** “Antes de mirar los modelos hay que decidir cómo se llega a 6 meses. La recursiva avanza paso a paso con su propio pronóstico; su riesgo es que arrastra el error. La directa entrena un modelo por horizonte: no arrastra error, pero hay que entrenar 6 modelos. La MIMO devuelve los 6 meses de una vez. Probamos las tres y la validación escogió: recursiva para el árbol y la MLP, MIMO para la LSTM. El árbol no tiene MIMO porque `rpart` solo maneja una salida. La prueba no participó en esa elección.”
+
+## 9. Aprendizaje automático: Modelos elegidos — 4 minutos
 
 **Código**
 
@@ -205,17 +231,17 @@ tabla_ml
 
 **Salida**
 
-| Modelo | Hiperparámetros | Parámetros | Épocas | Combinaciones | Tiempo búsqueda | Tiempo modelo |
-|---|---|---:|---|---:|---:|---:|
-| Árbol | profundidad 2, mínimo 5 por hoja, cp = 0.001 | 24 hojas en 6 árboles | - | 54 | 1.36 s | 0.01 s |
-| MLP | 1 capa de 32, dropout 0.2, lr 0.001, L2 0.001 | 614 por red $\times$ 5 semillas | 32, 2, 3, 16, 4 | 32 | 341.53 s | 10.45 s |
-| LSTM | 16 unidades, dropout 0, lr 0.01, L2 0.001 | 1.318 por red $\times$ 5 semillas | 36, 58, 36, 36, 14 | 16 | 484.14 s | 33.23 s |
+| Modelo | Estrategia | Hiperparámetros | Parámetros | Épocas | Combinaciones | Tiempo búsqueda | Tiempo modelo |
+|---|---|---|---:|---|---:|---:|---:|
+| Árbol | recursiva | profundidad 2, mínimo 5 por hoja, cp = 0.001 | 4 hojas en 1 árbol | - | 54 | 0.89 s | menos de 0.01 s |
+| MLP | recursiva | 1 capa de 32, dropout 0.2, lr 0.001, L2 0.001 | 449 por red $\times$ 5 semillas | 66, 1, 1, 74, 18 | 32 | 625.33 s | 17.26 s |
+| LSTM | MIMO | 16 unidades, dropout 0, lr 0.01, L2 0.001 | 1.318 por red $\times$ 5 semillas | 36, 58, 36, 36, 14 | 16 | 694.74 s | 47.11 s |
 
-**Interpretación.** El árbol es CART con `rpart`: parte las ventanas con preguntas del tipo “¿$z_{11} \ge 0.1126$?” y en cada hoja predice el promedio de $z$. Se entrenan 6 árboles, uno por horizonte. La MLP tiene una capa oculta de 32 neuronas con ReLU, una entrada de 12 rezagos y una salida de 6; usa dropout y L2 para regularizar. La LSTM procesa la ventana como una secuencia de 12 pasos con 16 unidades y memoria; tiene compuertas de entrada, olvido y salida. Las redes usan Adam, lotes de 16, máximo 400 épocas, parada temprana con paciencia 30 y 5 semillas cuyas predicciones se promedian. La validación escoge hiperparámetros y época; la prueba no se toca. Las épocas de las redes varían entre semillas porque cada una se detiene cuando su validación deja de mejorar.
+**Interpretación.** El árbol es CART con `rpart`: parte las ventanas con preguntas del tipo “¿$z_{11} \ge 0.1126$?” y en cada hoja predice el promedio de $z$. Es un solo árbol que se reutiliza en los 6 pasos. La MLP tiene una capa oculta de 32 neuronas con ReLU, una entrada de 12 rezagos y una salida, también reutilizada 6 veces; usa dropout y L2 para regularizar. La LSTM procesa la ventana como una secuencia de 12 pasos con 16 unidades y memoria, y devuelve 6 salidas; tiene compuertas de entrada, olvido y salida. Las redes usan Adam, lotes de 16, máximo 400 épocas, parada temprana con paciencia 30 y 5 semillas cuyas predicciones se promedian. La validación escoge estrategia, hiperparámetros y época; la prueba no se toca. Las épocas de las redes varían entre semillas porque cada una se detiene cuando su validación deja de mejorar.
 
-**Qué decir.** “El árbol es un diagrama de decisiones: si se cumple una condición, baja por una rama; la hoja es el promedio histórico de ese grupo. Es muy interpretable, pero rígido. La MLP es un conjunto de combinaciones lineales con una no linealidad, ReLU; no tiene memoria temporal, ve la ventana como un vector. La LSTM lee la ventana mes a mes y decide qué recordar y qué olvidar; es más flexible, pero más fácil de sobreajustar. ReLU deja pasar los valores positivos y corta los negativos; dropout apaga neuronas al azar; L2 castiga pesos grandes; la parada temprana corta el entrenamiento cuando la validación deja de mejorar. Las tres usan la misma entrada y la misma partición. El árbol tiene 24 hojas en total; la MLP, 614 parámetros por red y 5 semillas; la LSTM, 1.318 por red y 5 semillas. Esa diferencia de capacidad es clave para entender los resultados. Y no se confundan: 5 semillas no son 5 modelos distintos; son 5 arranques aleatorios del mismo modelo que se promedian para reducir la variabilidad.”
+**Qué decir.** “El árbol es un diagrama de decisiones: si se cumple una condición, baja por una rama; la hoja es el promedio histórico de ese grupo. Es muy interpretable, pero rígido. La MLP es un conjunto de combinaciones lineales con una no linealidad, ReLU; no tiene memoria temporal, ve la ventana como un vector. La LSTM lee la ventana mes a mes y decide qué recordar y qué olvidar; es más flexible, pero más fácil de sobreajustar. ReLU deja pasar los valores positivos y corta los negativos; dropout apaga neuronas al azar; L2 castiga pesos grandes; la parada temprana corta el entrenamiento cuando la validación deja de mejorar. Las tres usan la misma entrada y la misma partición. El árbol tiene 4 hojas; la MLP, 449 parámetros por red y 5 semillas; la LSTM, 1.318 por red y 5 semillas. Esa diferencia de capacidad es clave para entender los resultados. Y no se confundan: 5 semillas no son 5 modelos distintos; son 5 arranques aleatorios del mismo modelo que se promedian para reducir la variabilidad.”
 
-## 9. Aprendizaje automático: Error por horizonte — 2 minutos
+## 10. Aprendizaje automático: Error por horizonte — 2 minutos
 
 **Código**
 
@@ -228,8 +254,8 @@ tabla_global(pron, "Prueba")
 
 | Modelo | Validación | Prueba |
 |---|---:|---:|
-| Árbol | 0.1946 | 0.1873 |
-| MLP | 0.1839 | 0.1880 |
+| Árbol | 0.1936 | 0.1887 |
+| MLP | 0.1750 | 0.1926 |
 | LSTM | 0.1715 | 0.1957 |
 | Ingenuo estacional | 0.2048 | 0.1808 |
 | SARIMA elegido | 0.1650 | 0.1547 |
@@ -238,15 +264,15 @@ tabla_global(pron, "Prueba")
 
 | Modelo | $h=1$ | $h=2$ | $h=3$ | $h=4$ | $h=5$ | $h=6$ |
 |---|---:|---:|---:|---:|---:|---:|
-| Árbol | 0.1940 | 0.1917 | 0.1901 | 0.1895 | 0.1838 | 0.1741 |
-| MLP | 0.1885 | 0.1888 | 0.1912 | 0.1965 | 0.1850 | 0.1775 |
+| Árbol | 0.1940 | 0.1917 | 0.1903 | 0.1903 | 0.1884 | 0.1768 |
+| MLP | 0.1924 | 0.1934 | 0.1969 | 0.1978 | 0.1941 | 0.1804 |
 | LSTM | 0.2039 | 0.2056 | 0.2019 | 0.1936 | 0.1860 | 0.1820 |
 
-**Interpretación.** La LSTM es la mejor en validación (0.1715) y la peor en prueba (0.1957). El árbol es el mejor de los tres en prueba (0.1873), aunque en validación era el peor. El ingenuo estacional, que no aprende nada, supera a los tres en prueba (0.1808). El SARIMA elegido supera a todos (0.1547). La validación es optimista porque con ella se escogieron hiperparámetros y épocas; la prueba es el resultado honesto. Con 115 ventanas, 1.318 parámetros por red y 5 semillas, el sobreajuste de la LSTM es esperable; el árbol, con 24 hojas, tiene más sesgo (se equivoca más en promedio) pero menos varianza (es más estable). En prueba, los tres modelos de ML tienen su menor RECM en $h=6$; en validación, en $h=1$. El error no siempre sube con el horizonte. No se cambia el modelo mirando la prueba: sería fuga de información.
+**Interpretación.** La LSTM es la mejor en validación (0.1715) y la peor en prueba (0.1957). El árbol es el mejor de los tres en prueba (0.1887), aunque en validación era el peor. El ingenuo estacional, que no aprende nada, supera a los tres en prueba (0.1808). El SARIMA elegido supera a todos (0.1547). La validación es optimista porque con ella se escogieron estrategia, hiperparámetros y épocas; la prueba es el resultado honesto. Con 115 ventanas, 1.318 parámetros por red y 5 semillas, el sobreajuste de la LSTM es esperable; el árbol, con 4 hojas, tiene más sesgo (se equivoca más en promedio) pero menos varianza (es más estable). En prueba, los tres modelos de ML tienen su menor RECM en $h=6$; en validación, las redes lo tienen en $h=1$ y el árbol es casi plano (0.193 a 0.195). El error no siempre sube con el horizonte. No se cambia el modelo mirando la prueba: sería fuga de información.
 
 **Qué decir.** “Aquí está la lectura honesta. Si miran solo validación, la LSTM parece la ganadora; si miran prueba, la LSTM queda última. El árbol, el más simple, gana entre los tres en prueba. Y el ingenuo estacional, que simplemente repite el mismo mes del año anterior, supera a los tres modelos de ML. Eso no invalida el ejercicio: con 115 ventanas y una estacionalidad tan fuerte, las redes flexibles no tienen ventaja. La lección es que el modelo debe representar la estructura de la serie, no solo ser flexible. La validación sirve para escoger; la prueba solo para reportar. Y el error no siempre sube con el horizonte: depende de dónde el modelo acierta mejor.”
 
-## 10. Aprendizaje automático: Búsqueda de hiperparámetros — 2 minutos
+## 11. Aprendizaje automático: Búsqueda de hiperparámetros — 2 minutos
 
 **Código**
 
@@ -259,16 +285,17 @@ tabla_global(pron, "Prueba")
 **Salida**
 
 ```text
-Árbol: 54 combinaciones, 1.36 s
-MLP:   32 combinaciones x 5 semillas, 341.53 s
-LSTM:  16 combinaciones x 5 semillas, 484.14 s
+Estrategia ganadora de cada modelo:
+Árbol: 54 combinaciones, 0.89 s
+MLP:   32 combinaciones x 5 semillas, 625.33 s
+LSTM:  16 combinaciones x 5 semillas, 694.74 s
 ```
 
-**Interpretación.** La búsqueda del árbol es la más barata: 54 combinaciones y 1.36 s. La MLP y la LSTM tardan 5.7 y 8.1 minutos, respectivamente, porque cada combinación se entrena con 5 semillas y varias épocas. El tiempo de búsqueda no es lo mismo que el tiempo de ajuste final: la búsqueda prueba muchas configuraciones; el ajuste final entrena una sola. Las redes también tienen muchos más parámetros. Con 115 ventanas, el presupuesto de varianza es limitado: más capacidad no se traduce automáticamente en mejor prueba.
+**Interpretación.** La búsqueda del árbol es la más barata: 54 combinaciones y 0.89 s. La MLP y la LSTM tardan 10.4 y 11.6 minutos, respectivamente, porque cada combinación se entrena con 5 semillas y varias épocas. Esos tiempos son solo de la estrategia ganadora: con todas las estrategias suman cerca de 62 y 104 minutos. Son aproximados, porque las redes se entrenaron en varios procesos a la vez. El tiempo de búsqueda no es lo mismo que el tiempo de ajuste final: la búsqueda prueba muchas configuraciones; el ajuste final entrena una sola. Las redes también tienen muchos más parámetros. Con 115 ventanas, el presupuesto de varianza es limitado: más capacidad no se traduce automáticamente en mejor prueba.
 
-**Qué decir.** “La búsqueda de hiperparámetros es la parte que uno tiende a subestimar. El árbol prueba 54 combinaciones y tarda 1.36 segundos. La MLP prueba 32 combinaciones por 5 semillas y tarda casi 6 minutos. La LSTM prueba 16 combinaciones por 5 semillas y tarda 8 minutos. No es solo el error: el costo de búsqueda y el número de parámetros importan. Si dos modelos tienen un error parecido, el más simple y barato es preferible. Y probar más combinaciones no garantiza mejor resultado si hay pocos datos: por eso la red no gana solo por ser más grande.”
+**Qué decir.** “La búsqueda de hiperparámetros es la parte que uno tiende a subestimar. El árbol prueba 54 combinaciones y tarda menos de un segundo. La MLP prueba 32 combinaciones por 5 semillas y tarda unos 10 minutos. La LSTM prueba 16 combinaciones por 5 semillas y tarda casi 12 minutos. Y eso por cada estrategia: la directa cuesta varias veces más, porque entrena 6 redes. No es solo el error: el costo de búsqueda y el número de parámetros importan. Si dos modelos tienen un error parecido, el más simple y barato es preferible. Y probar más combinaciones no garantiza mejor resultado si hay pocos datos: por eso la red no gana solo por ser más grande.”
 
-## 11. Aprendizaje automático: Árbol de regresión — 1 minuto
+## 12. Aprendizaje automático: Árbol de regresión — 1 minuto
 
 **Código**
 
@@ -276,16 +303,16 @@ LSTM:  16 combinaciones x 5 semillas, 484.14 s
 graf_arbol(arbol$modelo[[1]], h = 1)
 ```
 
-**Figura 9.** Árbol de regresión para $h=1$.
+**Figura 10.** Árbol de regresión, el mismo en los 6 pasos.
 
 ![](07_arbol.png)
 
-**Interpretación.** Cada nodo tiene una condición; si se cumple, se baja por la izquierda. La raíz de $h=1$ divide por $z_{11}$ en 0.1126; la de $h=6$ divide por $z_6$. Cada hoja muestra el promedio de $z$ que predice y el número de ventanas ($n$). El árbol tiene profundidad 2 y 24 hojas en total entre los 6 árboles. Es fácil de explicar, pero no extrapola: por eso se modela $z$ y no el nivel.
+**Interpretación.** Cada nodo tiene una condición; si se cumple, se baja por la izquierda. La raíz divide por $z_{11}$ en 0.1126. Como la estrategia es recursiva, el árbol es el mismo en los 6 pasos; lo que cambia es la ventana de entrada, que incorpora los pronósticos anteriores. Cada hoja muestra el promedio de $z$ que predice y el número de ventanas ($n$). El árbol tiene profundidad 2 y 4 hojas. Es fácil de explicar, pero no extrapola: por eso se modela $z$ y no el nivel.
 
-**Qué decir.** “En la app pueden escoger el horizonte y ver el árbol correspondiente. Cada nodo es una pregunta; la hoja es el promedio de las ventanas que caen allí. Es un modelo muy interpretable: uno puede contar la regla. Pero esa misma simplicidad es su límite: con profundidad 2, el árbol es casi un modelo de dos o tres grupos. Aun así, en prueba fue el mejor de los tres modelos de ML. Eso muestra que, con pocos datos, la regularización importa más que la capacidad.”
+**Qué decir.** “En la app se ve el árbol, que es el mismo para los 6 horizontes. Cada nodo es una pregunta; la hoja es el promedio de las ventanas que caen allí. Es un modelo muy interpretable: uno puede contar la regla. Pero esa misma simplicidad es su límite: con profundidad 2, el árbol es un modelo de cuatro grupos. Aun así, en prueba fue el mejor de los tres modelos de ML. Eso muestra que, con pocos datos, la regularización importa más que la capacidad.”
 
-## 12. Cierre: entrega a la parte de SARIMA — 1 minuto
+## 13. Cierre: entrega a la parte de SARIMA — 1 minuto
 
-**Interpretación.** El recorrido de esta parte fue: datos, serie, estacionalidad, log, partición, formulación de aprendizaje automático y los tres modelos (árbol, MLP y LSTM). Los tres modelos de ML no superan al ingenuo estacional en prueba; el árbol es el más estable de los tres, la LSTM la más sobreajustada. La estacionalidad es el factor dominante y se representa mejor con un modelo que la incluya explícitamente. La parte siguiente muestra que el SARIMA elegido, con diferencia estacional y componentes estacionales, supera a todos en prueba.
+**Interpretación.** El recorrido de esta parte fue: datos, serie, estacionalidad, log, partición, formulación de aprendizaje automático, estrategias de pronóstico y los tres modelos (árbol, MLP y LSTM). Los tres modelos de ML no superan al ingenuo estacional en prueba; el árbol es el más estable de los tres, la LSTM la más sobreajustada. La estacionalidad es el factor dominante y se representa mejor con un modelo que la incluya explícitamente. La parte siguiente muestra que el SARIMA elegido, con diferencia estacional y componentes estacionales, supera a todos en prueba.
 
 **Qué decir.** “Con esto termino mi parte. La conclusión es que la estacionalidad manda: el ingenuo estacional es un rival fuerte y los modelos de ML no lo superan con 115 ventanas. El árbol es el más interpretable y estable; la LSTM es la más flexible pero la que más sobreajusta. La siguiente parte muestra que el SARIMA, al representar la estacionalidad de forma explícita, logra el menor error en prueba. Gracias.”
