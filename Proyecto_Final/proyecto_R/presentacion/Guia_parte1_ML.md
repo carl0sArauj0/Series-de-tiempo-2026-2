@@ -10,9 +10,9 @@
 |---|---|---|---:|
 | 1 | Antes de la app | Datos y unidad de análisis | 2 min |
 | 2 | Descriptivo | Serie mensual de PM10 | 2 min |
-| 3 | Descriptivo | Distribución por mes y monthplot | 2 min |
-| 4 | Descriptivo | ACF y PACF | 3 min |
-| 5 | Descriptivo | Box-Cox | 3 min |
+| 3 | Descriptivo | Box-Cox | 3 min |
+| 4 | Descriptivo | Distribución por mes y monthplot | 2 min |
+| 5 | Descriptivo | ACF y PACF | 3 min |
 | 6 | Descriptivo | Partición de los datos | 3 min |
 | 7 | Aprendizaje automático | Pronóstico con origen rodante | 4 min |
 | 8 | Aprendizaje automático | Modelos elegidos | 5 min |
@@ -64,45 +64,7 @@ graf_serie(d, log = TRUE, tendencia = TRUE)
 
 **Qué decir.** “En la app pueden cambiar entre escala original y logaritmo, y prender o apagar la tendencia STL. Lo importante es que la serie no baja en línea recta: cae más fuerte hacia 2019-2020 y luego se queda casi plana. Esa caída es justamente la razón por la que un árbol no debería trabajar directamente con el nivel: no sabría extrapolarla. Las líneas verticales muestran la partición: el modelo aprende solo con la primera parte.”
 
-## 3. Descriptivo: Distribución por mes y monthplot — 2 minutos
-
-**Código**
-
-```r
-graf_caja_mes(d)
-graf_monthplot(y)
-```
-
-**Figura 3.** Distribución del PM10 por mes.
-
-![](05_caja.png)
-
-**Figura 4.** Evolución de cada mes a lo largo de los años.
-
-![](06_monthplot.png)
-
-**Interpretación.** El patrón anual tiene dos picos: febrero y marzo son los meses más altos, junio y julio los más bajos, y hay un segundo pico hacia noviembre y diciembre. El boxplot compara los meses; el monthplot muestra cada mes a lo largo de los años, con la línea roja de su media. Todos los meses bajan de forma parecida: la caída es general, no de un mes en particular. Por eso el ingenuo estacional, que repite el mismo mes del año anterior, es un rival difícil de superar.
-
-**Qué decir.** “Aquí vemos lo mismo de dos formas. El boxplot dice qué meses son altos y cuáles bajos: febrero-marzo arriba, junio-julio abajo y noviembre-diciembre con un segundo pico. El monthplot dice cómo cambia cada mes año tras año: todos bajan más o menos al mismo ritmo. Eso muestra que la estacionalidad es muy estable. Si uno repite el mismo mes del año anterior, ya tiene un pronóstico razonable; por eso los modelos de aprendizaje automático tienen que esforzarse para superarlo.”
-
-## 4. Descriptivo: ACF y PACF — 3 minutos
-
-**Código**
-
-```r
-graf_acf(y_ent, "log(PM10), entrenamiento")
-graf_acf(diff(y_ent, 12), "Diferencia estacional, entrenamiento")
-```
-
-**Figura 5.** ACF y PACF de log(PM10) y de su diferencia estacional.
-
-![](04_acf.png)
-
-**Interpretación.** La ACF de log(PM10) baja despacio y tiene picos en 12, 24 y 36: hay tendencia y estacionalidad anual. La ACF de la diferencia estacional es más corta: queda correlación en los primeros rezagos y un pico negativo en 12. Por eso usamos $z_t = \log y_t - \log y_{t-12}$ y no el nivel. Esa misma ACF de $z$ sugiere usar 12 rezagos como entrada.
-
-**Qué decir.** “La ACF mide cuánto se parece la serie a ella misma con uno, dos, tres meses de diferencia. Arriba se ve que el log tiene memoria larga y picos cada 12 meses: la estacionalidad. Abajo, al restar el mismo mes del año anterior, la memoria se acorta. Esa diferencia estacional es la que usan los modelos de aprendizaje automático. Si usáramos el nivel, el árbol tendría que adivinar la tendencia y no puede. Con la diferencia, el modelo solo aprende el cambio.”
-
-## 5. Descriptivo: Box-Cox — 3 minutos
+## 3. Descriptivo: Box-Cox — 3 minutos
 
 **Código**
 
@@ -118,13 +80,51 @@ guerrero = 0.11
 loglik   = -0.25
 ```
 
-**Figura 6.** Perfil de verosimilitud Box-Cox sobre el entrenamiento.
+**Figura 3.** Perfil de verosimilitud Box-Cox sobre el entrenamiento.
 
 ![](03_boxcox.png)
 
-**Interpretación.** Los dos métodos dan $\lambda$ cerca de 0: 0.11 con Guerrero y -0.25 con log-verosimilitud. El intervalo de confianza del perfil incluye 0, así que se usa el logaritmo. La caída también es porcentual: la media anual cae cerca de 4.2 % por año y un modelo log-lineal ajusta con $R^2=0.91$. El log convierte esa caída porcentual en una pendiente aditiva y hace que la dispersión no crezca tanto con el nivel. En niveles, la varianza crece con el nivel y la estacionalidad es multiplicativa.
+**Interpretación.** Los dos métodos dan $\lambda$ cerca de 0: 0.11 con Guerrero y -0.25 con log-verosimilitud. El intervalo de confianza del perfil incluye 0, así que se usa el logaritmo. La caída también es porcentual: la media anual cae cerca de 4.2 % por año y un modelo log-lineal ajusta con $R^2=0.91$. El log convierte esa caída porcentual en una pendiente aditiva y hace que la dispersión no crezca tanto con el nivel. En niveles, la dispersión crece con el nivel y la estacionalidad no es constante: cambia con el nivel.
 
-**Qué decir.** “Box-Cox es una forma de escoger la transformación. Los dos métodos no dan exactamente el mismo número, pero los dos quedan cerca de cero; el intervalo incluye cero. Por eso usamos log. El log tiene dos ventajas: estabiliza la varianza y convierte una caída porcentual en una tendencia aditiva. Además, el ajuste log-lineal de la media anual explica el 91 % de la variación. En palabras simples: en vez de modelar el nivel, modelamos su logaritmo.”
+**Qué decir.** “Box-Cox es una forma de escoger la transformación. Los dos métodos no dan exactamente el mismo número, pero los dos quedan cerca de cero; el intervalo incluye cero. Por eso usamos log. El log tiene dos ventajas: hace que la dispersión sea más pareja y convierte una caída porcentual en una tendencia aditiva. Además, el ajuste log-lineal de la media anual explica el 91 % de la variación. En palabras simples: en vez de modelar el nivel, modelamos su logaritmo. Y de aquí en adelante todo lo miramos en log.”
+
+## 4. Descriptivo: Distribución por mes y monthplot — 2 minutos
+
+**Código**
+
+```r
+graf_caja_mes(d, log = TRUE)
+graf_monthplot(y)
+```
+
+**Figura 4.** Distribución de log(PM10) por mes.
+
+![](05_caja.png)
+
+**Figura 5.** Evolución de cada mes a lo largo de los años (log).
+
+![](06_monthplot.png)
+
+**Interpretación.** Ya decidimos trabajar en log. En la app, pongan la escala en Logaritmo. El patrón anual se mantiene: febrero y marzo son los meses más altos, junio y julio los más bajos, y hay un segundo pico hacia noviembre y diciembre. El boxplot compara los meses; el monthplot muestra cada mes a lo largo de los años, con la línea roja de su media. Todos los meses bajan de forma parecida: la caída es general, no de un mes en particular. Por eso el ingenuo estacional, que repite el mismo mes del año anterior, es un rival difícil de superar.
+
+**Qué decir.** “Ya escogimos log, así que en la app cambien la escala a Logaritmo; de aquí en adelante todo se lee en log. Aquí vemos lo mismo de dos formas. El boxplot dice qué meses son altos y cuáles bajos: febrero-marzo arriba, junio-julio abajo y noviembre-diciembre con un segundo pico. El monthplot dice cómo cambia cada mes año tras año: todos bajan más o menos al mismo ritmo. Eso muestra que la estacionalidad es muy estable. Si uno repite el mismo mes del año anterior, ya tiene un pronóstico razonable; por eso los modelos de aprendizaje automático tienen que esforzarse para superarlo.”
+
+## 5. Descriptivo: ACF y PACF — 3 minutos
+
+**Código**
+
+```r
+graf_acf(y_ent, "log(PM10), entrenamiento")
+graf_acf(diff(y_ent, 12), "Diferencia estacional, entrenamiento")
+```
+
+**Figura 6.** ACF y PACF de log(PM10) y de su diferencia estacional.
+
+![](04_acf.png)
+
+**Interpretación.** La ACF de log(PM10) baja despacio y tiene picos en 12, 24 y 36: hay tendencia y estacionalidad anual. La ACF de la diferencia estacional es más corta: queda correlación en los primeros rezagos y un pico negativo en 12. Por eso usamos $z_t = \log y_t - \log y_{t-12}$ y no el nivel. Esa misma ACF de $z$ sugiere usar 12 rezagos como entrada.
+
+**Qué decir.** “La ACF mide cuánto se parece la serie a ella misma con uno, dos, tres meses de diferencia. Arriba se ve que el log tiene memoria larga y picos cada 12 meses: la estacionalidad. Abajo, al restar el mismo mes del año anterior, la memoria se acorta. Esa diferencia estacional es la que usan los modelos de aprendizaje automático. Si usáramos el nivel, el árbol tendría que adivinar la tendencia y no puede. Con la diferencia, el modelo solo aprende el cambio.”
 
 ## 6. Descriptivo: Partición de los datos — 3 minutos
 

@@ -27,7 +27,7 @@ ggsave("presentacion/04_acf.png",
        width = 10, height = 7, dpi = 170)
 
 # 4. Estacionalidad
-ggsave("presentacion/05_caja.png", graf_caja_mes(d), width = 9, height = 4.5, dpi = 170)
+ggsave("presentacion/05_caja.png", graf_caja_mes(d, log = TRUE), width = 9, height = 4.5, dpi = 170)
 png("presentacion/06_monthplot.png", width = 1500, height = 800, res = 160)
 graf_monthplot(y)
 dev.off()
