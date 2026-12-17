@@ -175,6 +175,20 @@ graf_ecm_mae <- function(p, conj, colores = col_modelos()) {
     labs(x = "Horizonte h (meses)", y = "Error en log", title = paste0(conj, ": ECM y MAE por horizonte")) + tema()
 }
 
+# RECM de validación contra h por estrategia, un panel por modelo. Color del modelo: la ganadora.
+graf_estrategias <- function(comp) {
+  comp <- comp[!is.na(comp$h), ]
+  comp$modelo <- factor(comp$modelo, unique(comp$modelo))
+  comp$estrategia <- factor(comp$estrategia, c("recursiva", "directa", "MIMO"))
+  comp$color <- ifelse(comp$ganadora, COL[as.character(comp$modelo)], COL[["Persistencia"]])
+  ggplot(comp, aes(h, RECM_log, color = color, linetype = estrategia, shape = estrategia)) +
+    geom_line(linewidth = 0.8) + geom_point(size = 2.2) + facet_wrap(~modelo) + scale_color_identity() +
+    scale_linetype_manual(values = c(recursiva = "solid", directa = "dashed", MIMO = "dotted")) +
+    scale_shape_manual(values = c(recursiva = 16, directa = 17, MIMO = 15)) + scale_x_continuous(breaks = 1:H) +
+    labs(x = "Horizonte h (meses)", y = "RECM en log", title = "Validación: RECM por estrategia",
+         subtitle = "En color, la estrategia ganadora de cada modelo") + tema()
+}
+
 graf_barras <- function(p, conj, medida = "RECM_log") {
   r <- metricas(p[p$conjunto == conj, ])
   r$v <- r[[medida]]

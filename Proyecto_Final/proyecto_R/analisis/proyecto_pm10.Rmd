@@ -42,6 +42,12 @@ tabla(subset(d, dias_validos < dias_mes, c(mes, pm10, dias_validos, dias_mes)))
 
 No hay meses faltantes. El único mes incompleto es abril de 2007, con 27 de 30 días válidos, así que no se imputa nada.
 
+```{r modelos-ml}
+redes <- readRDS(file.path(raiz, "data", "redes.rds"))   # MLP y LSTM ya entrenadas
+arbol <- buscar_arbol(hasta(y, FIN_VALIDA))
+ml <- list(`Árbol` = arbol, MLP = redes$MLP, LSTM = redes$LSTM)
+```
+
 ```{r particion}
 tabla(tabla_particion())
 ```
@@ -52,9 +58,10 @@ los 6 meses de cada uno caen completos dentro del conjunto.
 
 - **Parámetros fijos.** Todos los modelos se estiman una sola vez, con 2007-01 a 2018-12. Al mover el origen, los datos
   nuevos entran solo como rezagos observados; nada se reestima.
-- **SARIMA:** multipaso **recursivo**. **Árbol:** **directo**, un modelo por cada h. **MLP y LSTM:** **MIMO**, un solo modelo
-  con 6 salidas, una por cada h.
-- **Validación:** escoge hiperparámetros, época de parada de las redes y variante del SARIMA. **Prueba:** solo reporte.
+- **SARIMA:** multipaso **recursivo**. **Árbol, MLP y LSTM:** se comparan las estrategias recursiva, directa y MIMO, y la
+  validación escoge una para cada modelo: `r nombre_est(ml[["Árbol"]])` en el árbol, `r nombre_est(ml$MLP)` en la MLP y
+  `r nombre_est(ml$LSTM)` en la LSTM.
+- **Validación:** escoge estrategia, hiperparámetros, época de parada de las redes y variante del SARIMA. **Prueba:** solo reporte.
 - **Error en log:** `log(y) - mu`, comparable entre modelos. **Error en niveles:** usa el pronóstico `exp(mu + sigma²/2)`.
   Sigma es la desviación del pronóstico a h pasos; en los SARIMA sale del modelo y en los demás, de los errores de
   entrenamiento.
@@ -114,8 +121,8 @@ diciembre. El monthplot muestra que todos los meses bajan a lo largo de los año
 
 Los tres modelos reciben la misma entrada: los 12 últimos valores de la diferencia estacional
 `z[t] = log(y[t]) - log(y[t-12])`, la misma D = 1 que se usa en el SARIMA. Cada ventana resume 24 meses de log(PM10). La salida son los 6
-meses siguientes: el árbol los pronostica de forma directa (un modelo por h) y la MLP y la LSTM son MIMO (un modelo con 6
-salidas). El pronóstico se vuelve a log sumando el valor observado un año antes. Trabajar con `z` evita que el árbol
+meses siguientes, con la estrategia que gana en la validación: el árbol usa la
+`r texto_est(ml[["Árbol"]])`, la MLP la `r texto_est(ml$MLP)` y la LSTM la `r texto_est(ml$LSTM)`. El pronóstico se vuelve a log sumando el valor observado un año antes. Trabajar con `z` evita que el árbol
 tenga que extrapolar la tendencia.
 
 ```{r ventanas}
@@ -128,11 +135,10 @@ Son pocas ventanas para una red, así que se buscan redes pequeñas, con regular
 
 ## Árbol de regresión
 
-Un árbol `rpart` por horizonte, con los mismos hiperparámetros. Búsqueda en malla (54 combinaciones), elegida con la
-validación.
+Árboles `rpart` con una salida. Búsqueda en malla (`r nrow(arbol$tabla)` combinaciones por estrategia), elegida con la
+validación. La tabla es de la estrategia ganadora, la `r nombre_est(arbol)`.
 
 ```{r arbol, fig.height=5}
-arbol <- buscar_arbol(hasta(y, FIN_VALIDA))
 tabla(head(arbol$tabla, 6), 4)
 graf_arbol(arbol$modelo[[1]])
 ```
@@ -141,14 +147,71 @@ graf_arbol(arbol$modelo[[1]])
 
 Se entrenan con `torch` en `analisis/01_entrenar_redes.R` (Adam, lotes de 16, máximo 400 épocas, paciencia de 30). La
 validación escoge los hiperparámetros y la época de parada; los pesos se estiman solo con el entrenamiento. Aquí se leen de
-`data/redes.rds`.
+`data/redes.rds`. Las tablas son de la estrategia ganadora de cada red.
 
-```{r redes}
-redes <- readRDS(file.path(raiz, "data", "redes.rds"))
-tabla(head(redes$MLP$tabla, 6), 4, caption = paste("MLP: mejores de", nrow(redes$MLP$tabla)))
-tabla(head(redes$LSTM$tabla, 6), 4, caption = paste("LSTM: mejores de", nrow(redes$LSTM$tabla)))
-ml <- list(`Árbol` = arbol, MLP = redes$MLP, LSTM = redes$LSTM)
+```{r redes, results='asis'}
+for (n in names(redes))
+  print(tabla(head(redes[[n]]$tabla, 6), 4, caption = sprintf("%s %s: mejores de %d", n, nombre_est(redes[[n]]),
+                                                              nrow(redes[[n]]$tabla))))
 ```
+
+## Comparación de estrategias (recursiva, directa, MIMO)
+
+Para pronosticar h = 1, ..., 6 con los mismos 12 rezagos hay tres estrategias:
+
+- **Recursiva:** un modelo de 1 salida (h = 1) que se reutiliza 6 veces. Cada pronóstico entra en la ventana de rezagos del paso
+  siguiente, así que los errores se propagan.
+- **Directa:** 6 modelos de 1 salida, uno por horizonte. No propaga errores, pero los horizontes no comparten información.
+- **MIMO:** un modelo con 6 salidas, que estima todos los horizontes a la vez.
+
+**El árbol no tiene MIMO** porque `rpart` ajusta una sola variable de respuesta: cada división se escoge para reducir la
+varianza de una salida y cada hoja guarda un solo valor. No hay pesos compartidos entre salidas, como en la capa final de una red.
+
+Todas usan las mismas ventanas de entrenamiento, la misma malla, la misma regularización y, en las redes, las mismas
+`r length(redes$MLP$semillas)` semillas. En la directa los 6 modelos comparten hiperparámetros. Cada estrategia entra con su mejor combinación y gana la de menor RECM en
+log de validación, con h = 1 a 6 juntos. La prueba no interviene.
+
+```{r estrategias, results='asis'}
+estrategias <- comparar_estrategias(ml)
+resumen_est <- estrategias[is.na(estrategias$h), ]
+negrilla_gana <- function(t) {
+  g <- resumen_est$ganadora
+  t[] <- lapply(t, function(v) ifelse(g, paste0("**", v, "**"), v))
+  t
+}
+for (med in c("RECM_log", "MAE_log")) {
+  t <- tabla_estrategias(estrategias, med)
+  t[-(1:2)] <- lapply(t[-(1:2)], function(v) sprintf("%.4f", v))
+  print(knitr::kable(negrilla_gana(t), row.names = FALSE, align = c("l", "l", rep("r", H + 1)),
+                     caption = paste("Validación:", sub("_log", "", med), "en log por estrategia. En negrilla, la ganadora")))
+}
+costo_est <- with(resumen_est, data.frame(
+  Modelo = modelo, Estrategia = estrategia, Modelos = modelos, Parámetros = parametros,
+  t_búsqueda_s = sprintf("%.1f", t_busqueda), t_modelo_s = sprintf("%.2f", t_modelo)))
+knitr::kable(negrilla_gana(costo_est), row.names = FALSE, align = "llrrrr", caption = "Parámetros y tiempo por estrategia")
+```
+
+`Promedio` es la raíz del ECM promedio de los 6 horizontes en el RECM, como en el resto del trabajo, y el promedio simple en el MAE.
+Los parámetros del árbol son hojas y los de las redes son los de una semilla, sumando los modelos de la estrategia. El tiempo de
+búsqueda suma los ajustes de toda la malla; las redes se entrenaron en varios procesos a la vez, así que es aproximado.
+
+```{r graf-estrategias}
+graf_estrategias(estrategias)
+```
+
+```{r gana, include=FALSE}
+gana_txt <- function(n) {
+  r <- resumen_est[resumen_est$modelo == n, ]
+  r <- r[order(r$RECM_log), ]
+  sprintf("%s: **%s** (%.4f, frente a %s)", n, r$estrategia[1], r$RECM_log[1],
+          paste(sprintf("%.4f de la %s", r$RECM_log[-1], r$estrategia[-1]), collapse = " y "))
+}
+```
+
+**Estrategia ganadora, por RECM en log de validación.** `r paste(sapply(names(ml), gana_txt), collapse = "; ")`. Es la que se usa
+de aquí en adelante.
+
+## Modelos elegidos
 
 ```{r resumen-ml}
 hp_txt <- function(m) with(m$hp, switch(m$tipo,
@@ -156,10 +219,12 @@ hp_txt <- function(m) with(m$hp, switch(m$tipo,
   mlp = sprintf("%d capa(s) de %d, dropout %s, lr %s, L2 %s", capas, unidades, dropout, lr, wd),
   lstm = sprintf("%d unidades, dropout %s, lr %s, L2 %s", unidades, dropout, lr, wd)))
 tabla_ml <- data.frame(
-  Modelo = names(ml), Hiperparámetros = sapply(ml, hp_txt),
-  Parámetros = c(sprintf("%d hojas en 6 árboles", arbol$parametros),
-                 sprintf("%d por red x 5 semillas", sapply(redes, `[[`, "parametros"))),
-  Épocas = c("-", sapply(redes, function(r) paste(r$epocas, collapse = ", "))),
+  Modelo = names(ml), Estrategia = sapply(ml, nombre_est), Hiperparámetros = sapply(ml, hp_txt),
+  Parámetros = c(sprintf("%d hojas en %s", arbol$parametros, if (arbol$estrategia == "directa") "6 árboles" else "1 árbol"),
+                 sapply(redes, function(r) sprintf("%d por %s x 5 semillas", r$parametros,
+                                                   if (r$estrategia == "directa") "6 redes" else "red"))),
+  Épocas = c("-", sapply(redes, function(r) if (length(r$epocas) > 5) paste(range(r$epocas), collapse = " a ") else
+    paste(r$epocas, collapse = ", "))),
   Combinaciones = sapply(ml, function(m) nrow(m$tabla)),
   t_búsqueda_s = sapply(ml, `[[`, "t_busqueda"), t_modelo_s = sapply(ml, `[[`, "t_modelo"))
 tabla(tabla_ml, 2)
@@ -168,10 +233,13 @@ tabla(tabla_ml, 2)
 ```{r pron-ml}
 pron <- rbind(ingenuos(y, "Validación"),
               do.call(rbind, lapply(names(ml), function(n) rodar_ml(n, ml[[n]], y, "Validación"))))
+# La comparación de estrategias y el origen rodante deben dar el mismo RECM
+stopifnot(all.equal(with(tabla_global(pron, "Validación"), RECM_log[match(names(ml), modelo)]),
+                    resumen_est$RECM_log[resumen_est$ganadora]))
 tabla(tabla_global(pron, "Validación"))
 ```
 
-El RECM de validación de estos tres modelos es **optimista**, porque sus hiperparámetros se escogieron minimizándolo.
+El RECM de validación de estos tres modelos es **optimista**, porque su estrategia y sus hiperparámetros se escogieron minimizándolo.
 
 # SARIMA
 
@@ -474,7 +542,10 @@ tabla(costo)
 ```
 
 Los parámetros de las redes suman las 5 semillas, los del SARIMA incluyen las intervenciones y los del árbol son hojas. Los
-tiempos son de un solo portátil y sirven para comparar órdenes de magnitud.
+tiempos son de un solo portátil y sirven para comparar órdenes de magnitud. En aprendizaje automático, la búsqueda es solo la de la
+estrategia ganadora; con todas las estrategias fueron `r with(resumen_est, sprintf("%.1f", sum(t_busqueda[modelo == "Árbol"])))` s
+en el árbol, `r with(resumen_est, sprintf("%.1f", sum(t_busqueda[modelo == "MLP"]) / 60))` min en la MLP y
+`r with(resumen_est, sprintf("%.1f", sum(t_busqueda[modelo == "LSTM"]) / 60))` min en la LSTM.
 
 ## Lectura de los resultados
 
@@ -544,10 +615,14 @@ tabla(futuro6, 2)
 ```
 
 ```{r guardar, include=FALSE}
+# La app pide un árbol por horizonte: en la recursiva es el mismo en los 6 pasos
+arbol$modelo <- rep_len(arbol$modelo, H)
+write.csv(estrategias, file.path(raiz, "data", "estrategias.csv"), row.names = FALSE, na = "promedio",
+          fileEncoding = "UTF-8")
 saveRDS(list(pron = pron, modelos_s = modelos_s, sarima_final = sarima_final, raiz_u = raiz_u,
              busquedas = list(`D = 0` = b_D0$tabla, ARMA = b_arma$tabla, ARIMA = b_arima$tabla,
                               `SARIMA d = 0` = b_s0$tabla, `SARIMA d = 1` = b_s1$tabla),
-             arbol = arbol, tabla_ml = tabla_ml, costo = costo, futuro = futuro,
+             arbol = arbol, estrategias = estrategias, tabla_ml = tabla_ml, costo = costo, futuro = futuro,
              futuro6 = futuro6),
         file.path(raiz, "data", "resultados.rds"))
 ```

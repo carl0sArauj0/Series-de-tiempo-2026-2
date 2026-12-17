@@ -313,17 +313,20 @@ ui <- page_navbar(
       selectInput("ml_mod", "Modelo", names(ml)),
       radioButtons("ml_conj", "Conjunto", CONJ),
       sliderInput("ml_h", "Horizonte h (meses)", 1, H, 1, step = 1, ticks = FALSE),
-      div(class = "ayuda", "Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6. El árbol es directo (un modelo por h); la MLP y la LSTM son MIMO (un modelo con 6 salidas). ",
-          "Se entrenó solo con 2007-2018 y la validación escogió los hiperparámetros.")),
+      div(class = "ayuda", "Entrada: 12 rezagos de la diferencia estacional de log(PM10). Salida: h = 1 a 6. ",
+          textOutput("ml_est", inline = TRUE),
+          " Se entrenó solo con 2007-2018 y la validación escogió la estrategia y los hiperparámetros.")),
     uiOutput("ml_cifras"),
     tarjeta("Pronóstico con origen rodante", grafico("g_ml", 380), nota_ = textOutput("n_ml")),
+    tarjeta(textOutput("tit_est", inline = TRUE), grafico("g_est", 340), salida_tab("t_est"), nota_ = textOutput("n_est")),
     tarjeta("Modelos elegidos", salida_tab("t_ml"),
             nota_ = "Se resalta la fila con menor RECM de validación de las tres. Las redes promedian 5 semillas."),
     dos(anchos = c(12, 12), tarjeta("Error por horizonte", salida_tab("t_ml_h"),
-                nota_ = "Se resalta el horizonte con menor RECM en log. En validación el error es optimista, porque con ella se eligieron los hiperparámetros."),
+                nota_ = "Se resalta el horizonte con menor RECM en log. En validación el error es optimista, porque con ella se eligieron la estrategia y los hiperparámetros."),
         tarjeta("Búsqueda de hiperparámetros", salida_tab("t_busca"),
-                nota_ = "Ordenada por RECM de validación. La primera fila es la combinación elegida.")),
-    tarjeta("Árbol de regresión del horizonte elegido", grafico("g_arbol", 400),
+                nota_ = "Solo la estrategia elegida, ordenada por RECM de validación. La primera fila es la combinación elegida.")),
+    tarjeta(if (res$arbol$estrategia == "recursiva") "Árbol de regresión (el mismo en los 6 pasos)" else
+              "Árbol de regresión del horizonte elegido", grafico("g_arbol", 400),
             nota_ = "Si se cumple la condición se baja por la izquierda. z_0 es la diferencia estacional del último mes observado y z_11 la de 11 meses antes. Cada hoja muestra la diferencia estacional pronosticada y su número de ventanas.")),
 
   pestana("SARIMA", "activity",
@@ -435,7 +438,8 @@ server <- function(input, output, session) {
     g <- if (input$ml_conj == "Prueba") g_pru else g_val
     k <- match(input$ml_mod, res$tabla_ml$Modelo)
     cifras(
-      cifra("Modelo", input$ml_mod, res$tabla_ml$Hiperparámetros[k], "sliders"),
+      cifra("Modelo", paste0(input$ml_mod, ", ", nombre_est(ml[[input$ml_mod]])),
+            paste("Estrategia", texto_est(ml[[input$ml_mod]]), "con", res$tabla_ml$Hiperparámetros[k]), "sliders"),
       cifra(paste("RECM en log,", tolower(input$ml_conj)), valor(error_de(g, input$ml_mod), "RECM_log"),
             sprintf("Ingenuo estacional: %.3f", error_de(g, "Ingenuo estacional")), "bullseye"),
       cifra("Parámetros", res$tabla_ml$Parámetros[k], "Estimados con 2007-2018", "layers"),
@@ -448,6 +452,31 @@ server <- function(input, output, session) {
     f <- m_ml()[m_ml()$h == input$ml_h, ]
     sprintf("A h = %d, el RECM es %.3f en log y %.2f µg/m³ en niveles, con un MAPE de %.1f %%.",
             input$ml_h, f$RECM_log, f$RECM_nivel, f$MAPE)
+  })
+  # Estrategias de pronóstico del modelo seleccionado
+  est <- reactive(res$estrategias[res$estrategias$modelo == input$ml_mod, ])
+  output$ml_est <- renderText(sprintf("Estrategia %s: %s.", if (input$ml_mod == "Árbol") "del árbol" else paste("de la", input$ml_mod),
+                                      texto_est(ml[[input$ml_mod]])))
+  output$tit_est <- renderText(paste0("Estrategias de pronóstico en validación: ", input$ml_mod))
+  output$g_est <- renderPlotly({
+    e <- est()
+    modo(osc())
+    p <- vestir(graf_estrategias(e) + facet_null(), formato = ".4f", junto = TRUE)
+    p
+  })
+  output$t_est <- DT::renderDT({
+    b <- est()[is.na(est()$h), ]
+    t <- cbind(tabla_estrategias(est())[-1], MAE_log = b$MAE_log, Modelos = b$modelos, parametros = b$parametros,
+               t_búsqueda_s = b$t_busqueda)
+    names(t)[names(t) == "Promedio"] <- "RECM 1 a 6"
+    tab(t, 4, fila = b$estrategia[b$ganadora])
+  })
+  output$n_est <- renderText({
+    b <- est()[is.na(est()$h), ]
+    paste0("Gana la ", b$estrategia[b$ganadora], ", con el menor RECM en log de validación para h = 1 a 6 juntos (",
+           sprintf("%.4f", b$RECM_log[b$ganadora]), "). Las columnas h = 1 a 6 son el RECM por horizonte y los parámetros ",
+           if (input$ml_mod == "Árbol") "son hojas. El árbol no tiene MIMO porque rpart ajusta una sola salida." else
+             "son los de una semilla.")
   })
   output$t_ml <- DT::renderDT(tab(res$tabla_ml, 2, fila = names(which.min(sapply(names(ml), function(m) error_de(g_val, m))))))
   output$t_ml_h <- DT::renderDT(tab(m_ml(), fila = m_ml()$h[which.min(m_ml()$RECM_log)]))
@@ -599,7 +628,7 @@ server <- function(input, output, session) {
   output$t_f6 <- DT::renderDT(tab(res$futuro6, 2, columna = "SARIMA"))
 
   # Un texto vacío mide cero y Shiny lo toma por oculto: sin esto algunas notas no se calculan
-  for (n in c("n_acf", "n_ml", "n_coef", "n_diag", "n_racf", "n_cusum", "tit_fut", "n_bar", "n_hor", "n_comp", "n_ecm"))
+  for (n in c("n_acf", "n_ml", "ml_est", "tit_est", "n_est", "n_coef", "n_diag", "n_racf", "n_cusum", "tit_fut", "n_bar", "n_hor", "n_comp", "n_ecm"))
     outputOptions(output, n, suspendWhenHidden = FALSE)
 }
 
